@@ -3,17 +3,110 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>BrainTracker: notes for the things you'll forget</title>
-<meta name="description" content="A tiny, fast, offline-first Windows app for jotting down what you just did: the fix, the command, the setting, the screenshot. Find it again in seconds. Free, open source, no account, no cloud." />
+<title>BrainTracker: offline, searchable notes for Windows &amp; Android</title>
+<meta name="description" content="A tiny, fast, offline-first notes app for Windows and Android. Jot down the fix, the command, the setting, the screenshot, and find it again in seconds with full-text and OCR search. Free, open source, no account, no cloud." />
+<meta name="keywords" content="note taking app, offline notes app, notes app for Windows, Windows note taking, Android notes app, searchable notes, quick capture, snippet manager, command snippets, developer notes, sysadmin notes, troubleshooting log, screenshot OCR search, markdown notes, private notes, local-first, no cloud, open source notes app, free notes app, Tauri app, BrainTracker" />
+<meta name="author" content="Ioannis" />
+<meta name="application-name" content="BrainTracker" />
+<meta name="apple-mobile-web-app-title" content="BrainTracker" />
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+<link rel="canonical" href="https://ioannismil.github.io/braintracker/" />
 <meta name="theme-color" content="#f6f1ea" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#1d1916" media="(prefers-color-scheme: dark)" />
-<link rel="icon" type="image/png" href="media/icon.png" />
+<meta name="color-scheme" content="light dark" />
+
+<!-- icons -->
+<link rel="icon" href="favicon.ico" sizes="any" />
+<link rel="icon" type="image/png" sizes="32x32" href="media/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="media/icon-192.png" />
+<link rel="apple-touch-icon" href="media/apple-touch-icon.png" />
+<link rel="manifest" href="site.webmanifest" />
+<link rel="sitemap" type="application/xml" href="sitemap.xml" />
+
+<!-- Open Graph: Facebook, LinkedIn, WhatsApp, Slack, Discord, Telegram... -->
 <meta property="og:type" content="website" />
+<meta property="og:site_name" content="BrainTracker" />
+<meta property="og:locale" content="en_US" />
+<meta property="og:url" content="https://ioannismil.github.io/braintracker/" />
 <meta property="og:title" content="BrainTracker: notes for the things you'll forget" />
 <meta property="og:description" content="Write down the fix, the command, the screenshot in seconds. Find it again in seconds. Offline, free, open source, with an Android app that syncs straight from your PC." />
-<meta property="og:image" content="https://ioannismil.github.io/braintracker/media/main.png" />
-<meta property="og:url" content="https://ioannismil.github.io/braintracker/" />
+<meta property="og:image" content="https://ioannismil.github.io/braintracker/media/og-image.png" />
+<meta property="og:image:secure_url" content="https://ioannismil.github.io/braintracker/media/og-image.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="BrainTracker: for the things you'll forget, and need again someday. A screenshot of the app next to the headline." />
+<meta property="og:video" content="https://ioannismil.github.io/braintracker/media/demo.mp4" />
+<meta property="og:video:type" content="video/mp4" />
+<meta property="og:video:width" content="1200" />
+<meta property="og:video:height" content="840" />
+
+<!-- X / Twitter (also falls back to og: tags) -->
 <meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="BrainTracker: notes for the things you'll forget" />
+<meta name="twitter:description" content="Write it in seconds. Find it again in seconds. Offline, free, open-source notes for Windows & Android." />
+<meta name="twitter:image" content="https://ioannismil.github.io/braintracker/media/og-image.png" />
+<meta name="twitter:image:alt" content="BrainTracker: for the things you'll forget, and need again someday. A screenshot of the app next to the headline." />
+
+<!-- Structured data for search engines -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://ioannismil.github.io/braintracker/#app",
+      "name": "BrainTracker",
+      "url": "https://ioannismil.github.io/braintracker/",
+      "description": "A tiny, fast, offline-first notes app for jotting down what you just did: the fix, the command, the setting, the screenshot. Full-text and OCR search, quick capture from any app, and an Android app that syncs directly with your PC.",
+      "applicationCategory": "ProductivityApplication",
+      "applicationSubCategory": "Note-taking",
+      "operatingSystem": "Windows 10, Windows 11, Android",
+      "image": "https://ioannismil.github.io/braintracker/media/og-image.png",
+      "screenshot": [
+        "https://ioannismil.github.io/braintracker/media/main.png",
+        "https://ioannismil.github.io/braintracker/media/search.png",
+        "https://ioannismil.github.io/braintracker/media/blanks.png",
+        "https://ioannismil.github.io/braintracker/media/ocr.png"
+      ],
+      "downloadUrl": "https://github.com/ioannismil/braintracker/releases/latest",
+      "installUrl": "https://github.com/ioannismil/braintracker/releases/latest",
+      "softwareHelp": "https://github.com/ioannismil/braintracker#readme",
+      "license": "https://github.com/ioannismil/braintracker/blob/main/LICENSE",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "featureList": [
+        "Quick capture popup from any app",
+        "Full-text search with partial-word matching",
+        "Search the text inside screenshots (on-device OCR)",
+        "Commands with fill-in blanks and one-click copy",
+        "Spotlight-style quick search",
+        "Encrypted, cloud-free sync with an Android app",
+        "Offline mode, automatic backups, trash and edit history",
+        "Markdown import and export",
+        "bt command-line tool"
+      ],
+      "author": { "@type": "Person", "name": "Ioannis", "url": "https://github.com/ioannismil" },
+      "sameAs": ["https://github.com/ioannismil/braintracker"]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://ioannismil.github.io/braintracker/#website",
+      "url": "https://ioannismil.github.io/braintracker/",
+      "name": "BrainTracker",
+      "inLanguage": "en"
+    },
+    {
+      "@type": "VideoObject",
+      "name": "BrainTracker in action",
+      "description": "Searching as you type, filling in a command's blanks before copying it, finding a screenshot by the text inside it, quick capture and quick search from anywhere.",
+      "thumbnailUrl": "https://ioannismil.github.io/braintracker/media/demo-poster.jpg",
+      "contentUrl": "https://ioannismil.github.io/braintracker/media/demo.mp4",
+      "uploadDate": "2026-11-25"
+    }
+  ]
+}
+</script>
 <style>
   :root {
     --bg: #f6f1ea;
