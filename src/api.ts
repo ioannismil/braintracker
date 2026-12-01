@@ -223,6 +223,8 @@ export const api = {
   deleteTag: (tag: string) => invoke<number>("delete_tag", { tag }),
   /** Opens a note's attached file (stored name) in the app for that kind of file. */
   openAttachment: (name: string) => invoke<void>("open_attachment", { name }),
+  /** A web or email link, in the usual app for it. */
+  openLink: (url: string) => invoke<void>("open_link", { url }),
   /** Phone only: notes shared to the app from other apps since last asked. */
   takeShared: () => invoke<{ title: string; body: string }[]>("take_shared"),
   appInfo: () => invoke<AppInfo>("app_info"),
