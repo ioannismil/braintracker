@@ -666,6 +666,14 @@ pub fn run() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", webview);
     }
 
+    // On Linux, WebKitGTK's GPU-buffer renderer leaves the window blank with some graphics
+    // drivers and in virtual machines (and WSL). Rendering without it works everywhere, and
+    // a note-taking window doesn't need it. Set the variable to 0 to use it anyway.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+
     let db = match open_database() {
         Ok(conn) => Db::new(conn),
         Err(e) => {

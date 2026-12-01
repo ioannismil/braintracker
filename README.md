@@ -184,6 +184,7 @@ Grab the latest version from the **[Releases page](https://github.com/ioannismil
 - **Capture selected text** opens quick capture without the selected text.
 - **Searching the text in screenshots** uses Windows' built-in OCR, so on Linux screenshots aren't read (text read on a Windows PC still syncs over).
 - The tray icon needs an AppIndicator extension on GNOME.
+- **Blank window?** Some graphics setups need `WEBKIT_DISABLE_COMPOSITING_MODE=1 braintracker` as well (BrainTracker already turns off WebKit's GPU-buffer renderer, the usual cause).
 
 **Android:** the app isn't on Google Play — download the `.apk` on your phone and open it. Android asks once whether your browser may install apps; allow it. To update, install the newer `.apk` the same way. (Until releases are signed with a permanent key, Android may refuse to install a new version over the old one: uninstall the old app first — your notes come back from the PC on the next sync.)
 
