@@ -6,14 +6,14 @@
 
 **For the things you'll forget — and need again someday.**
 
-A tiny, fast, offline-first Windows app for jotting down what you just did: the fix, the command,<br/>
+A tiny, fast, offline-first Windows and Linux app for jotting down what you just did: the fix, the command,<br/>
 the setting you changed, the screenshot that explains it. Write it in seconds, find it again in seconds.<br/>
 Plus an **Android app** that keeps the same notes, synced straight from your PC — no cloud, no account.
 
 [![Latest release](https://img.shields.io/github/v/release/ioannismil/braintracker?style=flat-square&color=d9603b&label=latest)](https://github.com/ioannismil/braintracker/releases/latest)
 [![Release build](https://img.shields.io/github/actions/workflow/status/ioannismil/braintracker/release.yml?branch=main&style=flat-square&label=build)](https://github.com/ioannismil/braintracker/actions/workflows/release.yml)
 [![Downloads](https://img.shields.io/github/downloads/ioannismil/braintracker/total?style=flat-square&color=f2a65a)](https://github.com/ioannismil/braintracker/releases)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20Android-2b2420?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20Linux%20%7C%20Android-2b2420?style=flat-square)
 [![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%202-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6b5f56?style=flat-square)](LICENSE)
 
@@ -169,6 +169,8 @@ Grab the latest version from the **[Releases page](https://github.com/ioannismil
 |---|---|---|
 | 🧩 **Installer** | `BrainTracker_x.y.z_x64-setup.exe` | Everyday use — Start menu entry, launches at startup, no admin rights needed |
 | 🎒 **Portable** | `BrainTracker_x.y.z_x64_portable.zip` | No install — unzip anywhere (even a USB stick); data stays inside the folder |
+| 🐧 **Linux AppImage** | `BrainTracker_x.y.z_amd64.AppImage` | Any distro — make it executable (`chmod +x`) and run it; updates itself |
+| 🐧 **Linux .deb** | `BrainTracker_x.y.z_amd64.deb` | Debian, Ubuntu, Mint… — `sudo apt install ./BrainTracker_*.deb`; adds `braintracker` and `bt` to your PATH |
 | 📱 **Android** | `BrainTracker_x.y.z_android.apk` | Your notes on your phone, synced with the PC — open the file on the phone to install it |
 
 > [!NOTE]
@@ -176,6 +178,12 @@ Grab the latest version from the **[Releases page](https://github.com/ioannismil
 > It uses the Microsoft Edge WebView2 runtime, which is already installed on Windows 11 and up-to-date Windows 10.
 
 **Updating:** automatic — BrainTracker shows *"Update available"* in the sidebar; click **Install & restart**. (You can also check from **Settings → Updates**.) Portable users download the new zip and copy their `data` folder over.
+
+**Linux:** 64-bit x86, Ubuntu 22.04 or newer (or a distro of the same age). The AppImage updates itself like the Windows installer; the `.deb` tells you when there's a new version, and you install it the same way. A few things work differently from Windows:
+- **System-wide shortcuts** (quick capture, quick search) need an X11 session. Under Wayland (the default on recent GNOME and KDE) the desktop doesn't let apps register them: bind keys in your desktop's keyboard settings to `bt add --open` (quick capture) and `bt search --open` (quick search) instead.
+- **Capture selected text** opens quick capture without the selected text.
+- **Searching the text in screenshots** uses Windows' built-in OCR, so on Linux screenshots aren't read (text read on a Windows PC still syncs over).
+- The tray icon needs an AppIndicator extension on GNOME.
 
 **Android:** the app isn't on Google Play — download the `.apk` on your phone and open it. Android asks once whether your browser may install apps; allow it. To update, install the newer `.apk` the same way. (Until releases are signed with a permanent key, Android may refuse to install a new version over the old one: uninstall the old app first — your notes come back from the PC on the next sync.)
 
@@ -393,7 +401,7 @@ braintracker/
 Every push to `main` runs the [Release workflow](.github/workflows/release.yml), which:
 
 1. runs the test suite,
-2. builds the app and the NSIS installer,
+2. builds the app and the NSIS installer (and, on Linux, the AppImage and `.deb`),
 3. packages the portable zip,
 4. signs the installer and publishes `latest.json`, which installed copies use to update themselves,
 5. publishes a GitHub release tagged **`v<major>.<minor>.<build>`** with a changelog generated from the commits since the previous release,

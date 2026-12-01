@@ -1,7 +1,7 @@
 name: Release
 
-# Every push to main ships a new release: an installer plus a portable zip, and the Android
-# app (an .apk, added to the same release by the android job below).
+# Every push to main ships a new release: an installer plus a portable zip, and the Linux
+# (.AppImage, .deb) and Android (.apk) apps, added to the same release by the jobs below.
 # Version = <major.minor from tauri.conf.json>.<workflow run number>, e.g. v0.1.42.
 # Docs-only changes don't trigger a release; add [skip ci] to a commit message to skip one.
 on:
@@ -136,6 +136,11 @@ jobs:
             echo "|---|---|"
             echo "| **Installer** (recommended — adds Start menu entry, starts with Windows) | \`BrainTracker_${v}_x64-setup.exe\` |"
             echo "| **Portable** (no install — unzip and run, data stays in the folder) | \`BrainTracker_${v}_x64_portable.zip\` |"
+            echo "| **Linux AppImage** (any distro — \`chmod +x\` and run, updates itself) | \`BrainTracker_${v}_amd64.AppImage\` |"
+            echo "| **Linux .deb** (Debian, Ubuntu, Mint…) | \`BrainTracker_${v}_amd64.deb\` |"
+            echo "| **Android** | \`BrainTracker_${v}_android.apk\` |"
+            echo
+            echo "The Linux and Android files appear a few minutes after the Windows ones."
             echo
             echo "> Windows may show *“Windows protected your PC”* because the app isn’t code-signed. Click **More info → Run anyway**."
             echo
@@ -170,6 +175,77 @@ jobs:
             out/*.zip
             out/*.sig
             out/latest.json
+
+  linux:
+    name: Linux app
+    needs: release
+    # The oldest supported Ubuntu: the AppImage runs on distros at least as new as the system
+    # it was built on.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: linux
+
+      - name: Install Linux build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Stamp version
+        run: node scripts/set-version.mjs ${{ needs.release.outputs.version }}
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build the AppImage and .deb
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri build --bundles appimage,deb --config src-tauri/tauri.release.conf.json
+          else
+            npx tauri build --bundles appimage,deb
+          fi
+
+      - name: Add them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ needs.release.outputs.version }}"
+          tag="${{ needs.release.outputs.tag }}"
+          b=src-tauri/target/release/bundle
+          appimage=$(ls $b/appimage/*.AppImage | head -1)
+          deb=$(ls $b/deb/*.deb | head -1)
+          [ -n "$appimage" ] && [ -n "$deb" ] || { echo "the AppImage or .deb wasn't built"; exit 1; }
+          mkdir out
+          cp "$appimage" "out/BrainTracker_${v}_amd64.AppImage"
+          cp "$deb" "out/BrainTracker_${v}_amd64.deb"
+          gh release upload "$tag" out/* --clobber
+
+          # Auto-update for the AppImage: add Linux to latest.json. (The .deb doesn't update
+          # itself; it's told about new versions and links to the download, see updates.rs.)
+          if [ -f "$appimage.sig" ]; then
+            gh release download "$tag" --pattern latest.json --dir manifest
+            url="https://github.com/${{ github.repository }}/releases/download/$tag/BrainTracker_${v}_amd64.AppImage"
+            jq --arg sig "$(cat "$appimage.sig")" --arg url "$url"               '.platforms["linux-x86_64"] = {signature: $sig, url: $url} | .platforms["linux-x86_64-appimage"] = {signature: $sig, url: $url}'               manifest/latest.json > latest.json
+            cat latest.json
+            gh release upload "$tag" latest.json --clobber
+          fi
 
   android:
     name: Android app

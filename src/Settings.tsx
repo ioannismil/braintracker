@@ -23,7 +23,7 @@ import {
 } from "./shortcuts";
 
 const GROUPS: { scope: ShortcutScope; title: string }[] = [
-  { scope: "global", title: "Work anywhere in Windows" },
+  { scope: "global", title: "Work anywhere on your computer" },
   { scope: "app", title: "In the main window" },
   { scope: "capture", title: "In quick capture" },
 ];
@@ -253,7 +253,7 @@ export default function Settings({ info, onChange, onClose, onUpdateFound, befor
           <>
             <div className="setting">
               <div>
-                <strong>Launch when Windows starts</strong>
+                <strong>Launch when you sign in</strong>
                 <p>Starts quietly in the system tray so it’s always one keystroke away.</p>
               </div>
               <button

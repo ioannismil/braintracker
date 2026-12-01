@@ -423,7 +423,7 @@ fn runs_code(name: &str) -> bool {
         "exe", "com", "bat", "cmd", "ps1", "psm1", "psd1", "ps1xml", "vbs", "vbe", "js", "jse", "wsf", "wsh", "ws",
         "msi", "msp", "mst", "scr", "pif", "lnk", "url", "reg", "hta", "cpl", "jar", "msc", "inf", "scf", "sct",
         "dll", "sys", "application", "appref-ms", "gadget", "library-ms", "settingcontent-ms", "py", "pyw", "sh",
-        "apk", "appx", "msix", "xll",
+        "apk", "appx", "msix", "xll", "appimage", "run", "desktop", "deb", "rpm",
     ];
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     KINDS.contains(&ext.as_str())
