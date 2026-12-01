@@ -90,8 +90,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "category": "Productivity",
+    "shortDescription": "A personal log of what you did and how you did it",
     "windows": {
       "nsis": { "installMode": "currentUser" }
+    },
+    "linux": {
+      "deb": { "section": "utils" }
     }
   }
 }

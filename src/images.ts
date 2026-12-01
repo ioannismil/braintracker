@@ -1,7 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
-/** Pasted images are served by the Rust side at this origin (custom "btimg" protocol on Windows). */
-export const IMG_BASE = "http://btimg.localhost/";
+/**
+ * Pasted images are served by the Rust side's custom "btimg" protocol: http://btimg.localhost/
+ * on Windows and Android, btimg://localhost/ on Linux and macOS.
+ */
+export const IMG_BASE = convertFileSrc("", "btimg");
 
 /**
  * Screenshots and attached files are both stored in the images folder and referenced as

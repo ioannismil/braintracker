@@ -1,7 +1,8 @@
 //! Auto-update from GitHub Releases (signed with the key in the TAURI_SIGNING_PRIVATE_KEY secret).
 //!
-//! Installed copies download and run the new installer in the background, then restart.
-//! Portable copies only get told that a new version exists (they can't self-install).
+//! Installed copies download and run the new installer in the background, then restart; on
+//! Linux the AppImage replaces itself. Portable copies and the Linux .deb (whose files belong
+//! to the package manager) only get told that a new version exists.
 
 use crate::{err, portable_dir, prefs};
 use serde::Serialize;
@@ -21,7 +22,7 @@ pub struct UpdateInfo {
     version: String,
     current: String,
     notes: Option<String>,
-    /// Portable copies can't install themselves — show a download link instead.
+    /// Can't install itself (portable copy, Linux .deb): show a download link instead.
     portable: bool,
     releases_url: String,
 }
@@ -37,7 +38,7 @@ pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
         version: u.version.clone(),
         current: u.current_version.clone(),
         notes: u.body.clone(),
-        portable: portable_dir().is_some(),
+        portable: !self_updates(),
         releases_url: RELEASES_URL.into(),
     });
     if let Ok(mut slot) = app.state::<UpdateState>().0.lock() {
@@ -47,8 +48,8 @@ pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
 }
 
 pub async fn install(app: &AppHandle) -> Result<(), String> {
-    if portable_dir().is_some() {
-        return Err("Portable copies update by downloading the new zip.".into());
+    if !self_updates() {
+        return Err("This copy updates by downloading the new version from GitHub.".into());
     }
     if prefs::is_offline(app) {
         return Err(OFFLINE_MSG.into());
@@ -63,6 +64,12 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
     let _ = app.emit("update-progress", "downloading");
     update.download_and_install(|_, _| {}, || {}).await.map_err(err)?;
     app.restart();
+}
+
+/// Whether this copy can install an update by itself: not a portable copy, and on Linux only
+/// the AppImage (the AppImage runtime sets APPIMAGE to its own path).
+fn self_updates() -> bool {
+    portable_dir().is_none() && (!cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some())
 }
 
 /// Checks shortly after launch, then every 6 hours, and tells the main window

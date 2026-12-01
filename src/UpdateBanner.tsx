@@ -34,7 +34,7 @@ export default function UpdateBanner({ info, beforeInstall, onDismiss }: Props) 
       <div className="actions">
         {info.portable ? (
           <button className="tool on" onClick={() => openUrl(info.releasesUrl)}>
-            Download portable zip ↗
+            Download from GitHub ↗
           </button>
         ) : (
           <button className="tool on" onClick={install} disabled={state === "installing"}>

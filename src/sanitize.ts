@@ -14,8 +14,14 @@ import DOMPurify from "dompurify";
  */
 export function sanitizeNoteHtml(html: string, localBase: string): string {
   activeBase = localBase;
-  return DOMPurify.sanitize(html, { FORBID_TAGS: ["style"], FORBID_ATTR: ["srcset"] });
+  return DOMPurify.sanitize(html, { FORBID_TAGS: ["style"], FORBID_ATTR: ["srcset"], ALLOWED_URI_REGEXP: URIS });
 }
+
+/**
+ * DOMPurify's usual safe addresses, plus btimg: (where Linux and macOS serve pasted
+ * screenshots, see images.ts).
+ */
+const URIS = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|btimg):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
 
 let activeBase = "";
 
