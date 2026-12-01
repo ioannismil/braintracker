@@ -1,11 +1,11 @@
 import type { MouseEvent } from "react";
 import { marked } from "marked";
-import DOMPurify from "dompurify";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { prefsApi } from "./api";
 import { findBlanks, fillBlanks, PLACEHOLDER, type Blank } from "./blanks";
 import { IMG_BASE, resolveImages } from "./images";
+import { sanitizeNoteHtml } from "./sanitize";
 
 marked.setOptions({ gfm: true, breaks: true });
 
@@ -55,16 +55,13 @@ new MutationObserver((changes) => {
     });
 }).observe(document.documentElement, { childList: true, subtree: true });
 
-const REMOTE_IMG = /<img\b[^>]*>/gi;
-
 /** Markdown → sanitized HTML, with a copy button on every code block. */
 export function renderMarkdown(body: string): string {
-  const clean = DOMPurify.sanitize(
+  // Pasted screenshots are served locally at IMG_BASE (an http:// address on Windows): those
+  // aren't web images and always load, offline mode or not.
+  const clean = sanitizeNoteHtml(
     marked.parse(resolveImages(body) || "*Nothing written yet.*", { async: false }) as string,
-  ).replace(REMOTE_IMG, (tag) =>
-    // Pasted screenshots are served locally at IMG_BASE (an http:// address on Windows): those
-    // aren't web images and always load, offline mode or not.
-    tag.replace(/\bsrc="(https?:[^"]*)"/i, (attr, src: string) => (src.startsWith(IMG_BASE) ? attr : `data-remote="${src}"`)),
+    IMG_BASE,
   );
   // Added after sanitizing: our own markup only.
   return clean

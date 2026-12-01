@@ -243,6 +243,41 @@ fn pairing_codes_work_once_and_only_with_the_right_key() {
 }
 
 #[test]
+fn strangers_are_turned_away_before_their_request_is_read() {
+    let (pc, running, phone) = paired();
+    let host = &running.host;
+    let status = |path, peer, pair| server::refuse_early(host, path, peer, pair).map(|r| r.status);
+
+    // A paired phone gets through to the real checks.
+    let id = device_id(&phone.conn()).unwrap();
+    assert_eq!(status("/sync", Some(id.as_str()), None), None);
+    // An unknown phone, or no id at all, doesn't.
+    assert_eq!(status("/sync", Some("nobody"), None), Some(401));
+    assert_eq!(status("/image/put", None, None), Some(401));
+    // Pairing: only with the code on screen, while it lasts.
+    assert_eq!(status("/pair", None, Some("wrong")), Some(410));
+    let code = PairingCode::from_text(&pairing_code(&pc, &running)).unwrap();
+    assert_eq!(status("/pair", None, Some(code.token.as_str())), None);
+    host.pairing.lock().unwrap().as_mut().unwrap().expires_at = 0;
+    assert_eq!(status("/pair", None, Some(code.token.as_str())), Some(410));
+
+    // Over the network, a big upload from a stranger is refused and syncing still works after.
+    let big = vec![0u8; 8 * 1024 * 1024];
+    let r = ureq::post(&format!("http://127.0.0.1:{}/image/put", host.port))
+        .header("X-BT-Peer", "nobody")
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .send(&big[..]);
+    if let Ok(resp) = r {
+        assert_eq!(resp.status(), 401); // (or the connection was closed before the upload ended)
+    }
+    pc.add("still works", "");
+    sync(&phone);
+    assert!(phone.id_of("still works").is_some());
+}
+
+#[test]
 fn changes_made_by_sync_are_not_sent_back() {
     let (pc, _server, phone) = paired();
     pc.add("a", "1");
