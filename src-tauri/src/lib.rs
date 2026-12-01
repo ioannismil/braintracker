@@ -538,16 +538,10 @@ fn save_image(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
 }
 
 /// Stores the image on the clipboard and returns its file name, or None if there's no image.
-/// On Linux, WebKitGTK hands a pasted screenshot to the page empty or not at all, so the page
-/// asks for it here instead.
-#[tauri::command]
-fn debug_log(msg: String) {
-    eprintln!("[debug] {msg}");
-}
-
+/// The WebKitGTK in the Linux AppImage leaves pasted images out of the paste event, so the
+/// page asks for them here instead.
 #[tauri::command]
 async fn paste_clipboard_image(app: AppHandle) -> CmdResult<Option<String>> {
-    eprintln!("[debug] paste_clipboard_image called");
     #[cfg(target_os = "linux")]
     {
         use gtk::prelude::*;
@@ -555,19 +549,15 @@ async fn paste_clipboard_image(app: AppHandle) -> CmdResult<Option<String>> {
         // GTK's clipboard belongs to the main thread; the image arrives in a callback.
         app.run_on_main_thread(move || {
             let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
-            let targets = clipboard.wait_for_targets().unwrap_or_default();
-            eprintln!("[debug] targets: {:?}", targets.iter().map(|t| t.name().to_string()).collect::<Vec<_>>());
             // A PNG as it is (screenshots are put on the clipboard as PNG); any other image
             // format through GTK, which turns it into a PNG.
             clipboard.request_contents(&gtk::gdk::Atom::intern("image/png"), move |clipboard, data| {
                 let png = data.data();
-                eprintln!("[debug] image/png: {} bytes", png.len());
                 if !png.is_empty() {
                     let _ = tx.send(Some(png));
                     return;
                 }
                 clipboard.request_image(move |_, image| {
-                    eprintln!("[debug] request_image: {}", image.is_some());
                     let _ = tx.send(image.and_then(|p| p.save_to_bufferv("png", &[]).ok()));
                 });
             });
@@ -575,10 +565,7 @@ async fn paste_clipboard_image(app: AppHandle) -> CmdResult<Option<String>> {
         .map_err(err)?;
         match rx.recv_timeout(std::time::Duration::from_secs(5)) {
             Ok(Some(png)) => store_image(&app, &png, "png").map(Some),
-            Ok(None) => {
-                eprintln!("[debug] no image on the clipboard");
-                Ok(None)
-            }
+            Ok(None) => Ok(None),
             Err(_) => Err("Couldn’t read the pasted image.".into()),
         }
     }

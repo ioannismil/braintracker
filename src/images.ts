@@ -46,20 +46,15 @@ export function droppedFiles(dt: DataTransfer | null): File[] {
 const IS_LINUX = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
 /**
- * Pasted screenshots the app reads from the clipboard itself. On Linux, WebKitGTK hands a
- * pasted image to the page as an empty file (2.54), or not at all (the older one in the
- * AppImage): then the paste has no files and no text.
+ * A pasted screenshot the app reads from the clipboard itself. The WebKitGTK in the Linux
+ * AppImage leaves pasted images out of the paste entirely (no types, files or text), so on
+ * Linux a paste with nothing in it asks the app for the clipboard's image.
  */
 const onClipboard = new WeakSet<File>();
 
-/** Files in a paste: like droppedFiles, with screenshots WebKitGTK left out read from the clipboard. */
+/** Files in a paste: like droppedFiles, plus on Linux a screenshot WebKitGTK left out. */
 export function pastedFiles(dt: DataTransfer | null): File[] {
   const files = droppedFiles(dt);
-  // TEMP diagnostics
-  invoke("debug_log", {
-    msg: `paste types=${JSON.stringify(Array.from(dt?.types ?? []))} items=${JSON.stringify(Array.from(dt?.items ?? []).map((i) => i.kind + ":" + i.type))} files=${JSON.stringify(files.map((f) => f.type + ":" + f.size))} text=${JSON.stringify((dt?.getData("text/plain") ?? "").slice(0, 80))} ua=${navigator.userAgent}`,
-  }).catch(() => {});
-  for (const f of files) if (isImage(f) && f.size === 0) onClipboard.add(f);
   if (IS_LINUX && dt && !files.length && !dt.getData("text/plain") && !dt.getData("text/html")) {
     const f = new File([], "screenshot.png", { type: "image/png" });
     onClipboard.add(f);
