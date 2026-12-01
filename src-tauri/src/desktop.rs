@@ -840,6 +840,7 @@ pub fn run(gui_action: Option<cli::GuiAction>, db: Db) {
             crate::find_unused_images,
             crate::delete_unused_images,
             crate::save_image,
+            crate::paste_clipboard_image,
             hide_capture,
             capture_done,
             capture_saved,

@@ -760,7 +760,6 @@ pub fn run() {
             find_unused_images,
             delete_unused_images,
             save_image,
-            paste_clipboard_image,
             app_info,
             get_offline,
             set_offline,
