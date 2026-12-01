@@ -5,7 +5,7 @@
 //! (first `# heading` or the file name becomes the title). Local images referenced from the
 //! Markdown are copied in as screenshots.
 
-use crate::{db, db::Db, err, store_image};
+use crate::{db, db::Db, err, store_attachment, store_image};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
 const MAX_FILES: usize = 5000;
-pub const IMAGE_EXTS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+pub(crate) use crate::IMAGE_EXTS;
 
 /// What happened to one imported file.
 pub enum Outcome {
@@ -155,6 +155,8 @@ fn collect_files(path: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Copies local images referenced as `](relative/path.png)` and rewrites them to `](img:…)`.
+/// Other linked local files (`[spec](files/spec.pdf)`) come in as attached files, but only from
+/// the note's own folder or below it, so a note can't pull in files from elsewhere on the PC.
 /// Also returns the image files it copied in.
 fn import_images(app: &AppHandle, body: &str, base: &Path) -> (String, Vec<PathBuf>) {
     let mut used = Vec::new();
@@ -179,6 +181,21 @@ fn import_images(app: &AppHandle, body: &str, base: &Path) -> (String, Vec<PathB
                     used.push(file);
                 }
             }
+        } else if !is_remote && !clean.is_empty() && !clean.starts_with('#') && !clean.contains(':') {
+            if let Some(name) = attach_linked(app, base, clean) {
+                // Shown as an attachment: the link's text starts with 📎.
+                if let Some(open) = out[..out.len() - 2].rfind('[') {
+                    if !out[open + 1..].starts_with('📎') {
+                        out.insert_str(open + 1, "📎 ");
+                    }
+                    if out[..open].ends_with('!') {
+                        out.remove(open - 1); // ![…](clip.mp4): a link, not a picture
+                    }
+                }
+                out.push_str("img:");
+                out.push_str(&name);
+                replaced = true;
+            }
         }
         if !replaced {
             out.push_str(target);
@@ -187,6 +204,22 @@ fn import_images(app: &AppHandle, body: &str, base: &Path) -> (String, Vec<PathB
     }
     out.push_str(rest);
     (out, used)
+}
+
+/// Attaches a file a note links to, if it's in the note's folder (or below), isn't another
+/// note, and isn't too big. Returns the stored name.
+fn attach_linked(app: &AppHandle, base: &Path, target: &str) -> Option<String> {
+    let file = base.join(target.replace("%20", " "));
+    let (real, real_base) = (file.canonicalize().ok()?, base.canonicalize().ok()?);
+    if !real.starts_with(&real_base) || !real.is_file() || is_note_file(&real) || has_ext(&real, &["html", "htm"]) {
+        return None;
+    }
+    if std::fs::metadata(&real).ok()?.len() > crate::MAX_ATTACHMENT as u64 {
+        return None;
+    }
+    let bytes = std::fs::read(&real).ok()?;
+    let name = real.file_name()?.to_string_lossy().into_owned();
+    store_attachment(app, &bytes, &name).ok()
 }
 
 fn modified_ms(path: &Path) -> i64 {

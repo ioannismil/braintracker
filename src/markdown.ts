@@ -2,7 +2,7 @@ import type { MouseEvent } from "react";
 import { marked } from "marked";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { prefsApi } from "./api";
+import { api, prefsApi } from "./api";
 import { findBlanks, fillBlanks, PLACEHOLDER, type Blank } from "./blanks";
 import { IMG_BASE, resolveImages } from "./images";
 import { sanitizeNoteHtml } from "./sanitize";
@@ -208,10 +208,22 @@ export function handleMarkdownClick(e: MouseEvent): boolean {
   if (a) {
     e.preventDefault();
     const href = a.getAttribute("href") ?? "";
-    if (/^(https?:|mailto:)/i.test(href)) openUrl(href);
+    // An attached file: opened in its own app, not the browser.
+    if (href.startsWith(IMG_BASE)) {
+      api.openAttachment(decodeURIComponent(href.slice(IMG_BASE.length))).catch((err) => toast(String(err)));
+    } else if (/^(https?:|mailto:)/i.test(href)) openUrl(href);
     return true;
   }
   return false;
+}
+
+/** A short message at the bottom of the window that goes away by itself. */
+export function toast(text: string) {
+  document.querySelector(".notice")?.remove();
+  const t = el("div", "notice", text);
+  t.setAttribute("role", "status");
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 5000);
 }
 
 /** True for clicks on a copy button or inside the fill-in form (not "the note itself"). */

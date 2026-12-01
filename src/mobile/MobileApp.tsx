@@ -15,7 +15,7 @@ import {
   type TagCount,
   type TrashItem,
 } from "../api";
-import { insertImages } from "../images";
+import { insertFiles } from "../images";
 import { handleMarkdownClick, renderMarkdown } from "../markdown";
 import { mergeNote } from "../merge";
 import { relative, shortWhen } from "../format";
@@ -44,6 +44,8 @@ function syncSoon() {
 export default function MobileApp() {
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>({ kind: "list" });
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [sync, setSync] = useState<PhoneSyncStatus | null>(null);
   /** Bumped whenever notes change outside the open screen (sync), so lists reload. */
   const [outside, setOutside] = useState(0);
@@ -102,6 +104,46 @@ export default function MobileApp() {
   }, []);
   const back = useCallback(() => history.back(), []);
 
+  // Shared to BrainTracker from another app's Share menu: each share becomes a new note, and
+  // the last one opens for editing. Asked when the app opens and whenever it comes back to the
+  // front, a few times (a big file may still be being copied in).
+  useEffect(() => {
+    if (!ready) return;
+    let busy = false;
+    const take = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const shared = await api.takeShared();
+        let last: number | null = null;
+        for (const s of shared) last = (await api.createEntry(s.title, [], s.body)).id;
+        if (last !== null) {
+          syncSoon();
+          const shown: View = { kind: "note", id: last, edit: true };
+          // Over a note that's open: in its place, so Back doesn't walk through every
+          // note shared before (the note you were on is saved as it closes).
+          if (viewRef.current.kind === "note") {
+            history.replaceState(shown, "");
+            setView(shown);
+          } else go(shown);
+        }
+      } catch {
+        // Not now: tried again next time.
+      } finally {
+        busy = false;
+      }
+    };
+    const timers: number[] = [];
+    const soon = () => [0, 800, 2500].forEach((ms) => timers.push(window.setTimeout(take, ms)));
+    soon();
+    const onVisible = () => document.visibilityState === "visible" && soon();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ready, go]);
+
   if (!ready) return <div className="m-loading">Opening your notes…</div>;
 
   switch (view.kind) {
@@ -137,16 +179,27 @@ function ListScreen({ sync, outside, go }: { sync: PhoneSyncStatus | null; outsi
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [entries, setEntries] = useState<EntrySummary[]>([]);
+  /** Nothing matched as typed: what the shown results are for instead. */
+  const [loose, setLoose] = useState<string | null>(null);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [menu, setMenu] = useState(false);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
       const q = query.trim() || null;
-      api
-        .listEntries(q, tag)
-        .then(async (found) => (found.length || !q ? found : api.searchAny(q)))
-        .then(setEntries)
+      (async () => {
+        const found = await api.listEntries(q, tag);
+        if (found.length || !q) return { found, note: null };
+        // A misspelled word, then any of the words (a whole error message).
+        const fuzzy = await api.searchFuzzy(q, tag).catch(() => null);
+        if (fuzzy) return { found: fuzzy.entries, note: `No exact matches. Showing results for “${fuzzy.corrected}”` };
+        const any = await api.searchAny(q);
+        return { found: any, note: any.length ? "No note has all of those words. Closest matches" : null };
+      })()
+        .then(({ found, note }) => {
+          setEntries(found);
+          setLoose(note);
+        })
         .catch(() => {});
     }, 120);
     return () => window.clearTimeout(t);
@@ -195,6 +248,7 @@ function ListScreen({ sync, outside, go }: { sync: PhoneSyncStatus | null; outsi
         </div>
       )}
       <main className="m-list">
+        {loose && query.trim() && <p className="m-loose">{loose}</p>}
         {entries.map((e) => (
           <button key={e.id} className="m-row" onClick={() => go({ kind: "note", id: e.id, edit: false })}>
             <div className="m-row-top">
@@ -267,6 +321,7 @@ function NoteScreen({
   const saveTimer = useRef<number | undefined>(undefined);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const attachRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
@@ -360,11 +415,17 @@ function NoteScreen({
     syncSoon();
     onBack();
   };
-  const addImage = async (files: FileList | null) => {
+  const addFiles = async (input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    input.value = "";
     const ta = bodyRef.current;
-    if (!files?.length || !ta) return;
-    const value = await insertImages(ta, Array.from(files));
-    if (value !== null) change({ body: value });
+    if (!files.length || !ta) return;
+    try {
+      const value = await insertFiles(ta, files);
+      if (value !== null) change({ body: value });
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : `Couldn’t add the file: ${e}`);
+    }
   };
 
   return (
@@ -375,9 +436,14 @@ function NoteScreen({
         </button>
         <span className="m-bar-fill" />
         {editing && (
-          <button className="m-icon" aria-label="Add a picture" onClick={() => fileRef.current?.click()}>
-            🖼
-          </button>
+          <>
+            <button className="m-icon" aria-label="Add a picture" onClick={() => fileRef.current?.click()}>
+              🖼
+            </button>
+            <button className="m-icon" aria-label="Attach a file" onClick={() => attachRef.current?.click()}>
+              📎
+            </button>
+          </>
         )}
         <button className={`m-icon ${entry.pinned ? "on" : ""}`} aria-label={entry.pinned ? "Unpin" : "Pin"} onClick={togglePin}>
           📌
@@ -394,7 +460,8 @@ function NoteScreen({
         >
           {editing ? "Done" : "Edit"}
         </button>
-        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => addImage(e.target.files)} />
+        <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => addFiles(e.target)} />
+        <input ref={attachRef} type="file" multiple hidden onChange={(e) => addFiles(e.target)} />
       </header>
       {note && (
         <p className="m-note" onClick={() => setNote("")}>

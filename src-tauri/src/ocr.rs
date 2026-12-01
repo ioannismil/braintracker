@@ -5,7 +5,7 @@
 //! plus — at startup and after restoring a backup — any image not read yet. The text is kept
 //! in the `image_text` table and indexed with the entries that show the image (see db.rs).
 
-use crate::{db, db::Db, images_dir, safe_image_name};
+use crate::{db, db::Db, images_dir, is_image_name, safe_image_name};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
@@ -70,14 +70,15 @@ fn unread_images(app: &AppHandle) -> Vec<String> {
     let mut names: Vec<String> = files
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| safe_image_name(n) && !known.contains(n))
+        .filter(|n| safe_image_name(n) && is_image_name(n) && !known.contains(n))
         .collect();
     names.sort_unstable_by(|a, b| b.cmp(a)); // newest first (names start with a timestamp)
     names
 }
 
 fn read_one(app: &AppHandle, reader: &imp::Reader, name: &str) {
-    if !safe_image_name(name) {
+    // Attached files (PDFs, documents…) share the folder: only screenshots are read.
+    if !safe_image_name(name) || !is_image_name(name) {
         return;
     }
     let Ok(dir) = images_dir(app) else { return };

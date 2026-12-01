@@ -6,6 +6,7 @@ import DataTools from "./DataTools";
 import Inbox from "./Inbox";
 import PhoneSync from "./PhoneSync";
 import Placeholders from "./Placeholders";
+import Tags from "./Tags";
 import UpdateBanner from "./UpdateBanner";
 import {
   ACTIONS,
@@ -36,12 +37,13 @@ interface Props {
   initialTab?: SettingsTab;
 }
 
-export type SettingsTab = "general" | "shortcuts" | "commands";
+export type SettingsTab = "general" | "shortcuts" | "commands" | "tags";
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "general", label: "General" },
   { id: "shortcuts", label: "Keyboard shortcuts" },
   { id: "commands", label: "Commands" },
+  { id: "tags", label: "Tags" },
 ];
 
 export default function Settings({ info, onChange, onClose, onUpdateFound, beforeInstall, initialTab = "general" }: Props) {
@@ -245,6 +247,8 @@ export default function Settings({ info, onChange, onClose, onUpdateFound, befor
 
         {tab === "commands" && <Placeholders />}
 
+        {tab === "tags" && <Tags />}
+
         {tab === "general" && (
           <>
             <div className="setting">
@@ -318,7 +322,7 @@ export default function Settings({ info, onChange, onClose, onUpdateFound, befor
               <div>
                 <strong>Your data{appInfo?.portable && <span className="badge">portable mode</span>}</strong>
                 <p className="path">{appInfo?.dataDir ?? "…"}</p>
-                <p>Entries live in braintracker.db, screenshots in the images folder.</p>
+                <p>Entries live in braintracker.db, screenshots and attached files in the images folder.</p>
               </div>
               <button className="tool" onClick={() => appInfo && revealItemInDir(appInfo.dataDir)}>
                 Open folder

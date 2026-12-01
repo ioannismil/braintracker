@@ -816,6 +816,7 @@ pub fn run(gui_action: Option<cli::GuiAction>, db: Db) {
         .invoke_handler(tauri::generate_handler![
             crate::list_entries,
             crate::search_any,
+            crate::search_fuzzy,
             crate::get_entry,
             crate::create_entry,
             crate::update_entry,
@@ -823,6 +824,10 @@ pub fn run(gui_action: Option<cli::GuiAction>, db: Db) {
             crate::delete_entry,
             crate::discard_entry,
             crate::list_tags,
+            crate::rename_tag,
+            crate::delete_tag,
+            crate::save_attachment,
+            crate::open_attachment,
             crate::list_trash,
             crate::trash_count,
             crate::restore_entry,

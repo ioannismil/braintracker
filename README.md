@@ -50,7 +50,7 @@ Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd> anywhere — a small popup a
 <td width="50%" valign="top">
 
 ### 🔎 Find anything instantly
-Full-text search across titles, notes and tags, as you type, with highlighted matches. Partial words match, so `dock` finds *Docker*. Narrow it down with filters like `tag:docker`, `has:image` or `after:2026-10`. Or press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> anywhere for a Spotlight-style search bar that shows your notes as you type. Staring at an error? Select it and press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> to search for it; if no note has every word, you get the closest matches.
+Full-text search across titles, notes and tags, as you type, with highlighted matches. Partial words match, so `dock` finds *Docker*. Narrow it down with filters like `tag:docker`, `has:image` or `after:2026-10`. Misspelled a word? With no exact match it shows the closest spelling's results instead (`ngnix` finds *nginx*). Or press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> anywhere for a Spotlight-style search bar that shows your notes as you type. Staring at an error? Select it and press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> to search for it; if no note has every word, you get the closest matches.
 
 </td>
 </tr>
@@ -58,13 +58,13 @@ Full-text search across titles, notes and tags, as you type, with highlighted ma
 <td valign="top">
 
 ### 📝 Notes that hold the "how"
-Markdown with code blocks (each with a one-click **Copy** button), lists and links. Write blanks into a command, like `ssh {{user}}@{{host}} -p {{port:22}}`, and **Copy** asks for the values first, remembering them for next time (see **Settings → Commands**). Paste screenshots straight in with <kbd>Ctrl</kbd> <kbd>V</kbd>, and the text in them becomes searchable too (read offline by Windows' built-in OCR), so searching an error code finds the screenshot of that error. Everything auto-saves as you type.
+Markdown with code blocks (each with a one-click **Copy** button), lists and links. Write blanks into a command, like `ssh {{user}}@{{host}} -p {{port:22}}`, and **Copy** asks for the values first, remembering them for next time (see **Settings → Commands**). Paste screenshots straight in with <kbd>Ctrl</kbd> <kbd>V</kbd>, and the text in them becomes searchable too (read offline by Windows' built-in OCR), so searching an error code finds the screenshot of that error. Attach any other file too (a config, a script, a PDF) with **📎 Attach** or by dropping it in; click it to open it. Everything auto-saves as you type.
 
 </td>
 <td valign="top">
 
 ### 🗂️ Easy to navigate
-Entries grouped by *Today · Yesterday · This week · month*. Pin the important ones to the top. Browse with the arrow keys without touching the mouse. **Pop out** a note into a small window that stays on top of other apps, to follow its steps while you work.
+Entries grouped by *Today · Yesterday · This week · month*. Pin the important ones to the top. Tidy your tags in **Settings → Tags**: rename one everywhere at once, or merge two (`k8s` into `kubernetes`). Browse with the arrow keys without touching the mouse. **Pop out** a note into a small window that stays on top of other apps, to follow its steps while you work.
 
 </td>
 </tr>
@@ -114,7 +114,7 @@ Deleting moves an entry to the **Trash** for 30 days (with an instant *Undo*). E
 <td valign="top">
 
 ### 📱 On your phone too
-The **Android app** has all your notes in your pocket: search, tags, pinned notes, code blocks with **Copy**, screenshots, the trash — and you can write and edit notes there too, including adding photos.
+The **Android app** has all your notes in your pocket: search, tags, pinned notes, code blocks with **Copy**, screenshots, the trash — and you can write and edit notes there too, including adding photos and files. **Share** a link, text, a screenshot or a file to BrainTracker from any app and it becomes a note.
 
 </td>
 <td valign="top">
@@ -188,7 +188,9 @@ The Android app keeps a full copy of your notes and syncs with BrainTracker on y
 2. On the phone: tap the sync badge at the top (or **Get your notes from your PC**) → **Scan the QR code**. Can't scan? Choose **Paste the code as text instead** — the PC can show the code as text too.
 3. The first time, Windows may ask whether BrainTracker can use your network: allow **private networks**, or the phone can't reach the PC. On Android 17 and later, allow **Nearby devices** when the app asks — that's what lets it reach your PC on your Wi-Fi.
 
-**Then it just syncs:** when the app opens, a couple of seconds after you edit something, and every minute or so while it's open — whenever the phone can reach the PC. Notes, tags, pins, the trash, deletions, screenshots and the text read from them all sync; edit history, settings and backups stay on each device. If a note was changed on both since they last synced, the later change wins, and the other version is kept in that note's **History**, so nothing is lost.
+**Share to it from any app:** in another app's **Share** menu, pick BrainTracker. A web page becomes a note titled with the page's name, with its link; text, screenshots and files go in a new note, which opens for you to finish.
+
+**Then it just syncs:** when the app opens, a couple of seconds after you edit something, and every minute or so while it's open — whenever the phone can reach the PC. Notes, tags, pins, the trash, deletions, screenshots, attached files and the text read from screenshots all sync; edit history, settings and backups stay on each device. If a note was changed on both since they last synced, the later change wins, and the other version is kept in that note's **History**, so nothing is lost.
 
 **Where it works:**
 - **At home:** the phone and the PC on the same Wi-Fi.
@@ -230,7 +232,7 @@ Type these in the search box, on their own or together with words:
 | `tag:docker` | tagged *docker* (repeat for several tags) |
 | `after:2026-10` · `before:2026` | created on/after or before a year, month or day |
 | `on:2026-11-17` · `on:2026-11` | created on that day / in that month or year |
-| `has:image` · `has:code` · `has:link` | with a screenshot, code, or a web link |
+| `has:image` · `has:file` · `has:code` · `has:link` | with a screenshot, an attached file, code, or a web link |
 | `is:pinned` | that are pinned |
 
 Example: `vpn tag:home after:2026-01 has:code`
@@ -292,7 +294,9 @@ Everything stays on your machine.
 | Portable | `data\` next to `BrainTracker.exe` |
 | Android | the app's private storage (removed when you uninstall it) |
 
-Inside you'll find `braintracker.db` (all entries, plus the text read from your screenshots) and `images\` (pasted screenshots).
+Inside you'll find `braintracker.db` (all entries, plus the text read from your screenshots) and `images\` (pasted screenshots and attached files, up to 50 MB each).
+
+**Attached files** open in the app Windows uses for that kind of file. Programs and scripts (`.exe`, `.bat`, `.ps1`…) are never run from a note: clicking one shows it in its folder instead.
 
 **Text in screenshots** is read in the background by Windows' own OCR. Nothing is uploaded. Screenshots from before this feature are read the first time the app starts. It uses the OCR languages installed in Windows (**Settings → Time & language → Language & region**); with none, screenshots simply aren't searchable.
 
@@ -300,7 +304,7 @@ Inside you'll find `braintracker.db` (all entries, plus the text read from your 
 
 **Trash & history:** deleted entries wait in the **Trash** (sidebar, bottom) for 30 days. While you edit, a version is saved at most every 10 minutes (last 50 per entry) — open **↺ History** in the editor to compare and restore.
 
-**Export & import:** **Settings → Export** writes every entry as a Markdown file — screenshots included — to `Documents\BrainTracker Export`. **Settings → Import** reads Markdown/text files or whole folders back in (titles, tags, dates, front matter and local images), skipping anything already imported.
+**Export & import:** **Settings → Export** writes every entry as a Markdown file — screenshots included — to `Documents\BrainTracker Export`. **Settings → Import** reads Markdown/text files or whole folders back in (titles, tags, dates, front matter, local images, and other files a note links to from its own folder), skipping anything already imported.
 
 **Inbox folder:** **Settings → Inbox folder** watches a folder (by default `Documents\BrainTracker Inbox`) and imports Markdown/text files and images put into it, tagged `#inbox`, then moves them into its `Imported` subfolder. A file is only imported once it has stopped changing, so files still being synced are left alone. Pick a folder inside OneDrive, Dropbox or Google Drive to capture from your phone through that service's app.
 
@@ -308,7 +312,7 @@ Inside you'll find `braintracker.db` (all entries, plus the text read from your 
 
 **Phone sync:** the PC only listens for the phone while **Settings → Sync with your phone** is on, on port `47812` (TCP), plus `47813` (UDP) so a paired phone can find the PC again if its address changes. Text in screenshots is read on the PC and sent to the phone, so search finds it there too.
 
-**Clean up:** **Settings → Clean up screenshots** removes pasted images no entry, trashed entry or old version still uses.
+**Clean up:** **Settings → Clean up screenshots** removes pasted images and attached files no entry, trashed entry or old version still uses.
 
 > [!TIP]
 > Any copy of `BrainTracker.exe` becomes portable when a file named `portable.txt` sits next to it.

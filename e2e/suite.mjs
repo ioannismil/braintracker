@@ -222,6 +222,46 @@ export async function run() {
       await saved();
     });
 
+    await test("a misspelled search shows the closest notes, and still offers to create", async () => {
+      const s = await $(d, ".search input");
+      await s.click();
+      await s.sendKeys("ngnix sertificate");
+      await waitFor(async () => (await rows()).join() === "Renew the TLS certificate", 3000, "corrected result");
+      const note = await text(d, ".list-note");
+      if (!note.includes("nginx certificate") || !note.includes("create")) throw new Error(note);
+      await clearInput(s);
+      await s.sendKeys(Key.ESCAPE);
+      await waitFor(async () => !(await exists(d, ".list-note")), 2000, "note gone");
+    });
+
+    await test("📎 Attach adds a file to the note; it shows as a file and is found by has:file", async () => {
+      const f = path.join(cfg.work, "Deploy notes (v2).txt");
+      fs.writeFileSync(f, "steps that are easier in a file");
+      // The note made two tests ago is still open.
+      if ((await (await $(d, "input.title")).getAttribute("value")) !== "Rotate the backup keys") throw new Error("not open");
+      if (await exists(d, "article.markdown")) await ctrl("e"); // to editing
+      const input = await $(d, '.toolbar input[type="file"]');
+      await d.executeScript("arguments[0].hidden = false", input); // WebDriver types only into visible inputs
+      await input.sendKeys(f);
+      const body = async () => (await $(d, "textarea.body")).getAttribute("value");
+      const link = /\[📎 Deploy notes \(v2\)\.txt\]\(img:([\w.-]+-Deploy_notes_v2\.txt)\)/;
+      await waitFor(async () => link.test(await body()), 4000, "attachment link in the notes");
+      await saved();
+      const name = (await body()).match(link)[1];
+      if (!fs.existsSync(path.join(info.dataDir, "images", name))) throw new Error(`not stored: ${name}`);
+      if (await exists(d, ".thumbs img")) throw new Error("an attached file shown as a screenshot thumbnail");
+      await ctrl("e");
+      const a = 'article.markdown a[href^="http://btimg.localhost/"]';
+      await waitFor(() => exists(d, a), 2000, "file link in preview");
+      if ((await text(d, a)) !== "📎 Deploy notes (v2).txt") throw new Error(`label: ${await text(d, a)}`);
+      await ctrl("e");
+      const found = await invoke(d, "list_entries", { query: "has:file", tag: null });
+      if (found.map((e) => e.title).join() !== "Rotate the backup keys") throw new Error(JSON.stringify(found));
+      // Opening one that isn't on this device says so (a real one would open in Notepad).
+      const err = await invoke(d, "open_attachment", { name: "1-0-aaaaaa-missing.pdf" }).then(() => "", (e) => String(e));
+      if (!/next sync/.test(err)) throw new Error(`open: ${err}`);
+    });
+
     await test("tag chips filter the list", async () => {
       await (await buttonByText(d, "#tls", ".tag-bar")).click();
       await waitFor(async () => (await rows()).join() === "Renew the TLS certificate", 2000, "tls only");
@@ -738,6 +778,20 @@ export async function run() {
       await waitFor(async () => /unused|No unused|nothing/i.test(await text(d, ".dialog")), 3000, "result");
     });
 
+    await test("Import: files a note links to come in as attachments, only from the note's own folder", async () => {
+      const dir = path.join(cfg.work, "vault");
+      fs.mkdirSync(path.join(dir, "files"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "files", "spec.pdf"), "%PDF-1.4 not really");
+      fs.writeFileSync(path.join(cfg.work, "outside.txt"), "a file elsewhere on the PC");
+      const note = path.join(dir, "linked.md");
+      fs.writeFileSync(note, "# Linked files\n\nSee [the spec](files/spec.pdf), [this](../outside.txt) and [another note](other.md).");
+      await invoke(d, "import_markdown", { paths: [note] });
+      const e = await entryByTitle("Linked files");
+      const body = (await invoke(d, "get_entry", { id: e.id })).body;
+      if (!/\[📎 the spec\]\(img:[\w.-]+-spec\.pdf\)/.test(body)) throw new Error(body);
+      if (!body.includes("[this](../outside.txt)") || !body.includes("[another note](other.md)")) throw new Error(body);
+    });
+
     await test("Phone sync: turn on, show a pairing QR code, cancel, turn off", async () => {
       // (The sync protocol itself is tested in Rust: src-tauri/src/sync/tests.rs.)
       await keys(Key.ESCAPE);
@@ -809,6 +863,36 @@ export async function run() {
       await click('.dialog .icon-btn[aria-label="Forget host"]');
       await waitFor(async () => !(await invoke(d, "get_placeholders")).values.host, 2000, "forgot host");
       await keys(Key.ESCAPE);
+    });
+
+    await test("Tags tab: rename a tag everywhere; remove one (with confirm)", async () => {
+      if (!(await exists(d, ".dialog"))) await ctrl(",");
+      await (await buttonByText(d, "Tags", ".tabs", true)).click();
+      const row = async (t) => {
+        for (const r of await $$(d, ".tags-row")) if ((await r.getText()).split("\n")[0] === t) return r;
+        return null;
+      };
+      await waitFor(async () => !!(await row("#tls")), 3000, "#tls listed");
+      await (await (await row("#tls")).findElement({ css: "button.tool" })).click(); // Rename
+      const input = await $(d, ".tags-edit input");
+      await clearInput(input);
+      await input.sendKeys("tls-certs", Key.ENTER);
+      await waitFor(async () => !!(await row("#tls-certs")) && !(await row("#tls")), 3000, "renamed");
+      const cert = await entryByTitle("Renew the TLS certificate");
+      if (!(await invoke(d, "get_entry", { id: cert.id })).tags.includes("tls-certs")) throw new Error("note not retagged");
+
+      // confirm() answered "OK" here (WebDriver can't reach WebView2's own dialog), keeping what it asked.
+      await d.executeScript("window.__asked = []; window.confirm = (m) => (window.__asked.push(m), true);");
+      await (await $(d, '.tags-row button[aria-label="Remove #windows"]')).click();
+      await waitFor(async () => !(await row("#windows")), 3000, "removed");
+      const asked = await d.executeScript("return window.__asked");
+      if (asked.length !== 1 || !/Remove #windows from 1 note\? The notes themselves stay\./.test(asked[0])) throw new Error(JSON.stringify(asked));
+      if ((await invoke(d, "list_tags")).some((t) => t.tag === "windows")) throw new Error("still tagged");
+      if (!(await entryByTitle("Fix printer queue"))) throw new Error("the note itself went");
+      // The main window's tag bar follows.
+      await keys(Key.ESCAPE);
+      const bar = () => text(d, ".tag-bar");
+      await waitFor(async () => !(await bar()).includes("#windows") && (await bar()).includes("#tls-certs"), 3000, "tag bar updated");
     });
 
     await test("offline mode: web images in notes aren't loaded (pasted screenshots are); they load again when it's off", async () => {

@@ -202,3 +202,6 @@ html.m-scanning, html.m-scanning body, html.m-scanning #root { background: trans
 .m-scan p { margin: 0; padding: 10px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.6); color: #fff; text-align: center; }
 .m-scan-frame { width: 70vw; height: 70vw; max-width: 320px; max-height: 320px; border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 20px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35); }
 .m-scan .m-secondary { width: 100%; max-width: 320px; }
+
+/* The search found nothing as typed: what the results are for instead. */
+.m-loose { margin: 4px 16px 8px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--ink-2); font-size: 13px; }

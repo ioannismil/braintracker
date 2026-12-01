@@ -6,6 +6,9 @@ mod db;
 mod ocr;
 mod prefs;
 mod selection;
+// Shares from other apps: only the phone app receives them.
+#[cfg_attr(desktop, allow(dead_code))]
+mod share;
 #[cfg_attr(mobile, allow(dead_code))]
 mod sync;
 
@@ -87,6 +90,29 @@ fn safe_image_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attachment_names_are_safe_and_readable() {
+        let n = |s: &str| attachment_file_name(s, "1-0-abc");
+        assert_eq!(n("My Report (v2).PDF"), "1-0-abc-My_Report_v2.pdf");
+        assert_eq!(n("C:\\Users\\me\\..\\setup.tar.gz"), "1-0-abc-setup_tar.gz");
+        assert_eq!(n("../../etc/passwd"), "1-0-abc-passwd");
+        assert_eq!(n(".env"), "1-0-abc-env");
+        assert_eq!(n("Αρχείο.txt"), "1-0-abc-file.txt");
+        assert_eq!(n(""), "1-0-abc-file");
+        for s in ["a..b", "..", "x.y.z", "名前.docx", "a b c"] {
+            assert!(safe_image_name(&n(s)), "{s} → {}", n(s));
+        }
+        assert!(is_image_name("1-0-abc.PNG") && !is_image_name("1-0-abc-report.pdf"));
+        assert!(runs_code("1-0-abc-setup.EXE") && runs_code("x.ps1") && !runs_code("x.pdf"));
+        assert_eq!(percent_decode("Report%20%CE%91.pdf"), "Report Α.pdf");
+        assert_eq!(percent_decode("100%"), "100%");
+    }
+}
+
 fn image_mime(name: &str) -> &'static str {
     match name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
         "png" => "image/png",
@@ -116,6 +142,14 @@ fn list_entries(
 fn search_any(db: State<Db>, query: String) -> CmdResult<Vec<EntrySummary>> {
     let conn = db.0.lock().map_err(err)?;
     db::search_any(&conn, &query).map_err(err)
+}
+
+/// For when a search finds nothing: the same search with misspelled words swapped for the
+/// closest ones in the notes (None if that finds nothing either).
+#[tauri::command]
+fn search_fuzzy(db: State<Db>, query: String, tag: Option<String>) -> CmdResult<Option<db::FuzzyResult>> {
+    let conn = db.0.lock().map_err(err)?;
+    db::search_fuzzy(&conn, &query, tag.as_deref()).map_err(err)
 }
 
 #[tauri::command]
@@ -193,6 +227,29 @@ fn list_tags(db: State<Db>) -> CmdResult<Vec<TagCount>> {
     db::list_tags(&conn).map_err(err)
 }
 
+/// Renames a tag on every note (renaming to an existing tag merges them). Returns how many
+/// notes changed; windows reload, and the change syncs like any edit.
+#[tauri::command]
+fn rename_tag(app: AppHandle, db: State<Db>, from: String, to: String) -> CmdResult<usize> {
+    let changed = {
+        let conn = db.0.lock().map_err(err)?;
+        db::rename_tag(&conn, &from, &to).map_err(err)?
+    };
+    let _ = app.emit("outside-change", ());
+    Ok(changed)
+}
+
+/// Removes a tag from every note (the notes stay). Returns how many notes changed.
+#[tauri::command]
+fn delete_tag(app: AppHandle, db: State<Db>, tag: String) -> CmdResult<usize> {
+    let changed = {
+        let conn = db.0.lock().map_err(err)?;
+        db::delete_tag(&conn, &tag).map_err(err)?
+    };
+    let _ = app.emit("outside-change", ());
+    Ok(changed)
+}
+
 // ---------- trash ----------
 
 #[tauri::command]
@@ -260,32 +317,193 @@ fn store_image(app: &AppHandle, bytes: &[u8], ext: &str) -> Result<String, Strin
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => ext,
         _ => "png".into(),
     };
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let n = IMAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    // A few random letters too: the phone and the PC both make names, and synced images
-    // must never clash.
-    let name = format!("{ms}-{n}-{}.{ext}", &sync::random_id()[..6]);
+    let name = format!("{}.{ext}", unique_prefix());
     std::fs::write(images_dir(app)?.join(&name), bytes).map_err(err)?;
     ocr::queue(app, &name); // read its text in the background, for search
     Ok(name)
 }
 
+/// The start of a new file name in the images folder: "1733059200000-0-a1b2c3".
+fn unique_prefix() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let n = IMAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    // A few random letters too: the phone and the PC both make names, and synced files
+    // must never clash.
+    format!("{ms}-{n}-{}", &sync::random_id()[..6])
+}
+
+/// Screenshot file types: everything else in the images folder is an attached file.
+pub(crate) const IMAGE_EXTS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+
+pub(crate) fn is_image_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| IMAGE_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+// ---------- attached files ----------
+//
+// Attached files live in the images folder beside the screenshots, and notes link to them
+// the same way (`[📎 report.pdf](img:<file>)`, where a screenshot is `![…](img:<file>)`), so
+// sync, backups, export, import and cleaning up unused files all carry them along.
+
+/// Largest file that can be attached (phone sync moves a file in one piece, up to 64 MB).
+pub(crate) const MAX_ATTACHMENT: usize = 50 * 1024 * 1024;
+
+/// Saves an attached file under a fresh unique name that keeps its own name readable.
+pub(crate) fn store_attachment(app: &AppHandle, bytes: &[u8], original: &str) -> Result<String, String> {
+    if bytes.len() > MAX_ATTACHMENT {
+        return Err(format!("{original} is larger than 50 MB, too big to attach."));
+    }
+    let name = attachment_file_name(original, &unique_prefix());
+    std::fs::write(images_dir(app)?.join(&name), bytes).map_err(err)?;
+    Ok(name)
+}
+
+/// "My Report (v2).PDF" → "<unique>-My_Report_v2.pdf": only letters, digits, `-` and `_`
+/// (so it's always a safe_image_name), the original name shortened, the type kept.
+fn attachment_file_name(original: &str, unique: &str) -> String {
+    let base = original.rsplit(['/', '\\']).next().unwrap_or("");
+    let (stem, ext) = match base.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, e),
+        _ => (base, ""),
+    };
+    let clean = |s: &str, max: usize| -> String {
+        let mapped: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        let mut out = String::new();
+        for c in mapped.chars() {
+            if !(c == '_' && out.ends_with('_')) {
+                out.push(c);
+            }
+        }
+        out.trim_matches('_').chars().take(max).collect()
+    };
+    let stem = Some(clean(stem, 40)).filter(|s| !s.is_empty()).unwrap_or_else(|| "file".into());
+    match clean(ext, 10).to_ascii_lowercase() {
+        e if e.is_empty() => format!("{unique}-{stem}"),
+        e => format!("{unique}-{stem}.{e}"),
+    }
+}
+
+/// `%XX` escapes (from encodeURIComponent) back to text.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Receives a file's bytes (header `x-name` = its name, percent-encoded) and attaches it;
+/// returns the stored file name.
+#[tauri::command]
+fn save_attachment(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
+    let bytes = body_bytes(&request)?;
+    let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(percent_decode).unwrap_or_default();
+    store_attachment(&app, &bytes, &name)
+}
+
+/// Programs and scripts: an attached one is shown in its folder rather than opened, so
+/// clicking a file that came with a note (imported, synced) can never run it.
+fn runs_code(name: &str) -> bool {
+    const KINDS: &[&str] = &[
+        "exe", "com", "bat", "cmd", "ps1", "psm1", "psd1", "ps1xml", "vbs", "vbe", "js", "jse", "wsf", "wsh", "ws",
+        "msi", "msp", "mst", "scr", "pif", "lnk", "url", "reg", "hta", "cpl", "jar", "msc", "inf", "scf", "sct",
+        "dll", "sys", "application", "appref-ms", "gadget", "library-ms", "settingcontent-ms", "py", "pyw", "sh",
+        "apk", "appx", "msix", "xll",
+    ];
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    KINDS.contains(&ext.as_str())
+}
+
+/// Opens an attached file in the app that usually opens that kind of file (programs and
+/// scripts are shown in their folder instead, see runs_code).
+#[tauri::command]
+fn open_attachment(app: AppHandle, name: String) -> CmdResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    if !safe_image_name(&name) {
+        return Err("That isn’t an attached file.".into());
+    }
+    let path = images_dir(&app)?.join(&name);
+    if !path.is_file() {
+        return Err("This file isn’t on this device yet: it comes over with the next sync.".into());
+    }
+    #[cfg(desktop)]
+    let opened = if runs_code(&name) {
+        app.opener().reveal_item_in_dir(&path)
+    } else {
+        app.opener().open_path(path.to_string_lossy(), None::<&str>)
+    };
+    // On a phone, MainActivity.kt hands the file to an app that can show it.
+    #[cfg(mobile)]
+    let opened = if runs_code(&name) {
+        return Err("Program files can’t be opened from a note on the phone.".into());
+    } else {
+        app.opener().open_url(format!("btopen:{name}"), None::<&str>)
+    };
+    opened.map_err(err)
+}
+
+/// Notes shared to the phone app from other apps (Android's Share menu), files stored.
+#[cfg(mobile)]
+#[tauri::command]
+fn take_shared(app: AppHandle) -> CmdResult<Vec<share::SharedNote>> {
+    let inbox = app.path().app_cache_dir().map_err(err)?.join("shared");
+    Ok(share::take_all(&inbox, |bytes, file| match file.image_ext() {
+        Some(ext) => store_image(&app, bytes, ext).ok(),
+        None => store_attachment(&app, bytes, &file.name).ok(),
+    }))
+}
+
+/// A file's bytes sent from the page with `invoke(cmd, uint8Array)`. On Windows they arrive as
+/// they are; Android's webview hands them over as JSON instead: a Uint8Array becomes
+/// `{"0":137,"1":80,…}` (or a plain array of numbers), which is turned back into bytes here.
+fn body_bytes<'a>(request: &'a Request<'_>) -> Result<std::borrow::Cow<'a, [u8]>, String> {
+    use serde_json::Value;
+    let byte = |v: &Value| v.as_u64().filter(|n| *n <= 255).map(|n| n as u8);
+    match request.body() {
+        InvokeBody::Raw(bytes) => Some(std::borrow::Cow::Borrowed(bytes.as_slice())),
+        InvokeBody::Json(Value::Array(items)) => items.iter().map(byte).collect::<Option<Vec<u8>>>().map(Into::into),
+        InvokeBody::Json(Value::Object(map)) => {
+            let mut out = vec![0u8; map.len()];
+            let filled = map.iter().all(|(k, v)| match (k.parse::<usize>().ok().filter(|i| *i < out.len()), byte(v)) {
+                (Some(i), Some(b)) => {
+                    out[i] = b;
+                    true
+                }
+                _ => false,
+            });
+            filled.then(|| out.into())
+        }
+        _ => None,
+    }
+    .ok_or_else(|| "expected the file's bytes".to_string())
+}
+
 /// Receives raw image bytes (header `x-ext` = file extension) and returns the stored file name.
 #[tauri::command]
 fn save_image(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("expected raw image bytes".into());
-    };
+    let bytes = body_bytes(&request)?;
     let ext = request
         .headers()
         .get("x-ext")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("png")
         .to_string();
-    store_image(&app, bytes, &ext)
+    store_image(&app, &bytes, &ext)
 }
 
 #[derive(Serialize)]
@@ -483,6 +701,7 @@ pub fn run() {
             db_ready,
             list_entries,
             search_any,
+            search_fuzzy,
             get_entry,
             create_entry,
             update_entry,
@@ -490,6 +709,11 @@ pub fn run() {
             delete_entry,
             discard_entry,
             list_tags,
+            rename_tag,
+            delete_tag,
+            save_attachment,
+            open_attachment,
+            take_shared,
             list_trash,
             trash_count,
             restore_entry,
