@@ -537,10 +537,11 @@ fn save_image(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
     store_image(&app, &bytes, &ext)
 }
 
-/// Stores the image on the clipboard and returns its file name. On Linux, WebKitGTK hands a
-/// pasted screenshot to the page as an empty file, so the page asks for it here instead.
+/// Stores the image on the clipboard and returns its file name, or None if there's no image.
+/// On Linux, WebKitGTK hands a pasted screenshot to the page empty or not at all, so the page
+/// asks for it here instead.
 #[tauri::command]
-async fn paste_clipboard_image(app: AppHandle) -> CmdResult<String> {
+async fn paste_clipboard_image(app: AppHandle) -> CmdResult<Option<String>> {
     #[cfg(target_os = "linux")]
     {
         use gtk::prelude::*;
@@ -553,14 +554,15 @@ async fn paste_clipboard_image(app: AppHandle) -> CmdResult<String> {
         })
         .map_err(err)?;
         match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-            Ok(Some(png)) => store_image(&app, &png, "png"),
-            _ => Err("Couldn’t read the pasted image.".into()),
+            Ok(Some(png)) => store_image(&app, &png, "png").map(Some),
+            Ok(None) => Ok(None),
+            Err(_) => Err("Couldn’t read the pasted image.".into()),
         }
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = app;
-        Err("Couldn’t read the pasted image.".into())
+        Ok(None)
     }
 }
 
