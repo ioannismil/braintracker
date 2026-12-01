@@ -81,8 +81,15 @@ pub fn start_checker(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio_sleep(Duration::from_secs(20)).await;
         loop {
-            if let Ok(Some(info)) = check(&app).await {
-                let _ = app.emit_to("main", "update-available", info);
+            match check(&app).await {
+                Ok(Some(info)) => {
+                    eprintln!("BrainTracker {} is available", info.version);
+                    let _ = app.emit_to("main", "update-available", info);
+                }
+                Ok(None) => {}
+                // Shown in Settings → Updates when checked by hand; logged for the automatic check.
+                Err(e) if e != OFFLINE_MSG => eprintln!("update check failed: {e}"),
+                Err(_) => {}
             }
             tokio_sleep(Duration::from_secs(6 * 3600)).await;
         }
