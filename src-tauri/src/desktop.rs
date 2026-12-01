@@ -842,6 +842,7 @@ pub fn run(gui_action: Option<cli::GuiAction>, db: Db) {
             crate::save_image,
             crate::paste_clipboard_image,
             crate::open_link,
+            crate::debug_log,
             hide_capture,
             capture_done,
             capture_saved,

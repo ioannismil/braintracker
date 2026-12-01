@@ -55,6 +55,10 @@ const onClipboard = new WeakSet<File>();
 /** Files in a paste: like droppedFiles, with screenshots WebKitGTK left out read from the clipboard. */
 export function pastedFiles(dt: DataTransfer | null): File[] {
   const files = droppedFiles(dt);
+  // TEMP diagnostics
+  invoke("debug_log", {
+    msg: `paste types=${JSON.stringify(Array.from(dt?.types ?? []))} items=${JSON.stringify(Array.from(dt?.items ?? []).map((i) => i.kind + ":" + i.type))} files=${JSON.stringify(files.map((f) => f.type + ":" + f.size))} text=${JSON.stringify((dt?.getData("text/plain") ?? "").slice(0, 80))} ua=${navigator.userAgent}`,
+  }).catch(() => {});
   for (const f of files) if (isImage(f) && f.size === 0) onClipboard.add(f);
   if (IS_LINUX && dt && !files.length && !dt.getData("text/plain") && !dt.getData("text/html")) {
     const f = new File([], "screenshot.png", { type: "image/png" });
