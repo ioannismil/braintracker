@@ -8,9 +8,9 @@ import Trash from "./Trash";
 import History from "./History";
 import Snippet from "./Snippet";
 import type { UpdateInfo } from "./api";
-import { imageFiles, imageNames, insertImages, IMG_BASE } from "./images";
+import { droppedFiles, imageNames, insertFiles, IMG_BASE } from "./images";
 import { mergeNote, type Version } from "./merge";
-import { handleMarkdownClick, isInsideCopyButton, renderMarkdown } from "./markdown";
+import { handleMarkdownClick, isInsideCopyButton, renderMarkdown, toast } from "./markdown";
 import {
   DEFAULT_SHORTCUTS,
   matches,
@@ -19,7 +19,7 @@ import {
   type ShortcutsInfo,
 } from "./shortcuts";
 
-const SEARCH_TIPS = ["tag:docker", "has:image", "has:code", "after:2026-10", "on:2026-11-17", "is:pinned"];
+const SEARCH_TIPS = ["tag:docker", "has:image", "has:file", "has:code", "after:2026-10", "on:2026-11-17", "is:pinned"];
 
 type Draft = {
   id: number;
@@ -56,6 +56,8 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [entries, setEntries] = useState<EntrySummary[]>([]);
+  /** Nothing matched the search as typed: these results are for this corrected spelling. */
+  const [corrected, setCorrected] = useState<string | null>(null);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -121,13 +123,13 @@ export default function App() {
   const refresh = useCallback(async () => {
     const my = ++seq.current;
     const { query, tag } = filterRef.current;
-    const [list, t, trashed] = await Promise.all([
-      api.listEntries(query.trim() || null, tag),
-      api.listTags(),
-      trashApi.count(),
-    ]);
+    const q = query.trim();
+    const [list, t, trashed] = await Promise.all([api.listEntries(q || null, tag), api.listTags(), trashApi.count()]);
+    // Nothing found: maybe a word is misspelled.
+    const fuzzy = !list.length && q ? await api.searchFuzzy(q, tag).catch(() => null) : null;
     if (my !== seq.current) return; // a newer search already answered
-    setEntries(list);
+    setEntries(fuzzy?.entries ?? list);
+    setCorrected(fuzzy?.corrected ?? null);
     setTags(t);
     setTrashCount(trashed);
   }, []);
@@ -465,15 +467,28 @@ export default function App() {
 
   const images = useMemo(() => (draft ? imageNames(draft.body) : []), [draft?.body]);
 
-  const addImages = async (files: File[], e: React.SyntheticEvent) => {
+  const addFiles = async (files: File[], e?: React.SyntheticEvent) => {
     if (!files.length || !bodyRef.current) return;
-    e.preventDefault();
+    e?.preventDefault();
     try {
-      const v = await insertImages(bodyRef.current, files);
+      const v = await insertFiles(bodyRef.current, files);
       if (v !== null) edit({ body: v });
     } catch (err) {
       console.error(err);
-      setSaveState("error");
+      toast(err instanceof Error ? err.message : `Couldn’t add the file: ${err}`);
+    }
+  };
+
+  /** 📎 Attach: pick files, added where the cursor is (switching from preview to editing). */
+  const attachRef = useRef<HTMLInputElement>(null);
+  const attachPicked = (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    if (attachRef.current) attachRef.current.value = "";
+    if (!files.length) return;
+    if (bodyRef.current) addFiles(files);
+    else {
+      setPreview(false);
+      setTimeout(() => addFiles(files), 0);
     }
   };
 
@@ -591,6 +606,14 @@ export default function App() {
         )}
 
         <nav className="list">
+          {corrected && searching && (
+            <p className="list-note" role="status">
+              No exact matches. Showing results for <strong>{corrected}</strong> ·{" "}
+              <button className="link" onClick={() => newEntry(query.trim())}>
+                create “{query.trim()}”
+              </button>
+            </p>
+          )}
           {groups.map((g) => (
             <section key={g.label}>
               <h3 className="group">{g.label}</h3>
@@ -661,6 +684,14 @@ export default function App() {
               <button className={`tool ${preview ? "on" : ""}`} onClick={() => setPreview((p) => !p)} title={sc.preview}>
                 {preview ? "✎ Edit" : "◉ Preview"}
               </button>
+              <button
+                className="tool"
+                onClick={() => attachRef.current?.click()}
+                title="Attach files (or drop them on the notes). Screenshots are shown in the note."
+              >
+                📎 Attach
+              </button>
+              <input ref={attachRef} type="file" multiple hidden onChange={(e) => attachPicked(e.target.files)} />
               <button className="tool" onClick={popOut} title="Open in a small window that stays on top, to follow along while you work">
                 ⧉ Pop out
               </button>
@@ -744,12 +775,12 @@ export default function App() {
                   value={draft.body}
                   onChange={(e) => edit({ body: e.target.value })}
                   onKeyDown={onBodyKey}
-                  onPaste={(e) => addImages(imageFiles(e.clipboardData), e)}
-                  onDrop={(e) => addImages(imageFiles(e.dataTransfer), e)}
+                  onPaste={(e) => addFiles(droppedFiles(e.clipboardData), e)}
+                  onDrop={(e) => addFiles(droppedFiles(e.dataTransfer), e)}
                   onDragOver={(e) => e.preventDefault()}
                   spellCheck={false}
                   placeholder={
-                    "How did you do it?\n\nSteps, commands, links, gotchas, what you’d do differently…\nMarkdown works: `code`, ```blocks```, - lists, **bold**, [links](https://…)\nPaste or drop screenshots right here."
+                    "How did you do it?\n\nSteps, commands, links, gotchas, what you’d do differently…\nMarkdown works: `code`, ```blocks```, - lists, **bold**, [links](https://…)\nPaste or drop screenshots and files right here."
                   }
                 />
               )}

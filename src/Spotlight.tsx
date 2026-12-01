@@ -19,7 +19,8 @@ export default function Spotlight() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<EntrySummary[]>([]);
   /** No note has every word, so these are the notes matching the most of them. */
-  const [closest, setClosest] = useState(false);
+  /** What the shown results are, when they aren't exact matches. */
+  const [closest, setClosest] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
   const [open, setOpen] = useState<Entry | null>(null);
   const [error, setError] = useState("");
@@ -39,13 +40,22 @@ export default function Spotlight() {
       let shown = text ? all : all.slice(0, RECENT);
       // Searching for a whole error message (e.g. the selected text): if no note has every
       // word, show the ones that match the most of them instead of nothing.
-      let loose = false;
-      if (!all.length && text.split(/\s+/).length > 1) {
+      let loose: string | null = null;
+      // A misspelled word: the same search with the closest words in the notes.
+      if (!all.length && text) {
+        const fuzzy = await api.searchFuzzy(text).catch(() => null);
+        if (n !== seq.current) return;
+        if (fuzzy) {
+          shown = fuzzy.entries;
+          loose = `No exact matches. Showing results for “${fuzzy.corrected}”`;
+        }
+      }
+      if (!shown.length && text.split(/\s+/).length > 1) {
         const any = await api.searchAny(text);
         if (n !== seq.current) return;
         if (any.length) {
           shown = any;
-          loose = true;
+          loose = "No note has all of those words. Closest matches";
         }
       }
       setResults(shown);
@@ -225,9 +235,7 @@ export default function Spotlight() {
           <>
             <div className="spot-list" ref={listRef}>
               {!searching && results.length > 0 && <div className="spot-group">Recent</div>}
-              {searching && closest && (
-                <div className="spot-group">No note has all of those words. Closest matches</div>
-              )}
+              {searching && closest && <div className="spot-group">{closest}</div>}
               {results.map((r, i) => (
                 <button
                   key={r.id}

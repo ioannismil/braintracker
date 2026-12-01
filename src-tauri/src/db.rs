@@ -359,12 +359,34 @@ fn fts_query(input: &str, any: bool) -> Option<String> {
 }
 
 pub fn preview(body: &str) -> String {
-    let flat = body
-        .split_whitespace()
-        .map(|w| if w.contains("](img:") { "🖼" } else { w })
-        .collect::<Vec<_>>()
-        .join(" ");
+    let flat = shown_refs(body).split_whitespace().collect::<Vec<_>>().join(" ");
     flat.chars().take(160).collect()
+}
+
+/// Screenshots and attached files as a preview shows them: `![…](img:…)` → 🖼, and an
+/// attachment `[📎 report.pdf](img:…)` → its label, "📎 report.pdf".
+fn shown_refs(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(pos) = rest.find("](img:") {
+        let before = &rest[..pos];
+        let after = &rest[pos + "](img:".len()..];
+        let end = after.find(')').map_or(after.len(), |e| e + 1);
+        match before.rfind('[') {
+            Some(open) if before[..open].ends_with('!') => {
+                out.push_str(&before[..open - 1]);
+                out.push_str(" 🖼 ");
+            }
+            Some(open) => {
+                out.push_str(&before[..open]);
+                out.push_str(&before[open + 1..]);
+            }
+            None => out.push_str(before),
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn row_to_entry(r: &Row) -> rusqlite::Result<Entry> {
@@ -426,7 +448,7 @@ pub fn parse_query(q: &str) -> Filters {
                 "after" | "since" | "from" => parse_period(v).map(|p| f.after.push(p)).is_some(),
                 "before" | "until" => parse_period(v).map(|p| f.before.push(p)).is_some(),
                 "on" | "in" | "date" => parse_period(v).map(|p| f.on.push(p)).is_some(),
-                "has" => matches!(v.to_ascii_lowercase().as_str(), "image" | "img" | "code" | "link")
+                "has" => matches!(v.to_ascii_lowercase().as_str(), "image" | "img" | "code" | "link" | "file" | "attachment")
                     .then(|| f.has.push(v.to_ascii_lowercase()))
                     .is_some(),
                 "is" => v.eq_ignore_ascii_case("pinned").then(|| f.pinned = true).is_some(),
@@ -468,7 +490,8 @@ fn filter_sql(f: &Filters, sidebar_tag: Option<&str>) -> (String, Vec<Value>) {
     for h in &f.has {
         conds.push(
             match h.as_str() {
-                "image" | "img" => "e.body LIKE '%](img:%'",
+                "image" | "img" => "e.body LIKE '%![%](img:%'",
+                "file" | "attachment" => "e.body LIKE '%[📎%](img:%'",
                 "code" => "e.body LIKE '%`%'",
                 _ => "(e.body LIKE '%http://%' OR e.body LIKE '%https://%')",
             }
@@ -500,9 +523,136 @@ pub fn search_any(conn: &Connection, query: &str) -> rusqlite::Result<Vec<EntryS
     Ok(hits)
 }
 
+/// What a typo-tolerant search found, and the words it looked for instead of the typed ones.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FuzzyResult {
+    pub entries: Vec<EntrySummary>,
+    /// The search as it was understood, e.g. "nginx certificate" for "ngnix sertificate".
+    pub corrected: String,
+}
+
+/// Closest spellings tried per misspelled word.
+const FUZZY_CANDIDATES: usize = 3;
+
+/// For when a search finds nothing: words no note contains are swapped for the closest words
+/// that are in the notes (one typo allowed in short words, two in longer ones), and the search
+/// runs again. None if every word is already in the notes, a word has no close match, or the
+/// corrected search finds nothing either. Filters (`tag:`, `after:`…) apply as typed.
+pub fn search_fuzzy(conn: &Connection, query: &str, tag: Option<&str>) -> rusqlite::Result<Option<FuzzyResult>> {
+    let filters = parse_query(query);
+    let words: Vec<String> = filters
+        .text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if words.is_empty() {
+        return Ok(None);
+    }
+    let vocab = vocabulary(conn)?;
+
+    let mut parts = Vec::new();
+    let mut shown = Vec::new();
+    let mut fixed_any = false;
+    for w in &words {
+        if vocab.iter().any(|(t, _)| t.starts_with(w.as_str())) {
+            parts.push(format!("\"{w}\"*"));
+            shown.push(w.clone());
+            continue;
+        }
+        let close = closest_terms(w, &vocab);
+        if close.is_empty() {
+            return Ok(None);
+        }
+        fixed_any = true;
+        shown.push(close[0].clone());
+        let alts: Vec<String> = close.iter().map(|t| format!("\"{t}\"*")).collect();
+        parts.push(format!("({})", alts.join(" OR ")));
+    }
+    if !fixed_any {
+        return Ok(None);
+    }
+    let entries = run_search(conn, &filters, tag, Some(parts.join(" AND ")))?;
+    Ok((!entries.is_empty()).then(|| FuzzyResult { entries, corrected: shown.join(" ") }))
+}
+
+/// Every word in the search index, with how many notes contain it.
+fn vocabulary(conn: &Connection) -> rusqlite::Result<Vec<(String, i64)>> {
+    // In the connection's temporary schema: nothing is added to the database file.
+    conn.execute_batch("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bt_vocab USING fts5vocab(main, entries_fts, row);")?;
+    let mut stmt = conn.prepare("SELECT term, doc FROM temp.bt_vocab")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// The words in `vocab` within a typo or two of `word` (or whose start is), closest and most
+/// used first. Words shorter than 4 letters aren't corrected: nearly everything is close to them.
+fn closest_terms(word: &str, vocab: &[(String, i64)]) -> Vec<String> {
+    let w: Vec<char> = word.chars().collect();
+    if w.len() < 4 {
+        return Vec::new();
+    }
+    let max = if w.len() <= 5 { 1 } else { 2 };
+    let mut found: Vec<(usize, i64, &str)> = vocab
+        .iter()
+        .filter_map(|(t, docs)| {
+            let t_chars: Vec<char> = t.chars().collect();
+            let whole = typos(&w, &t_chars, max);
+            // A word still being typed: compare with the start of longer words too.
+            let start = (t_chars.len() > w.len()).then(|| typos(&w, &t_chars[..w.len()], max)).flatten();
+            let d = match (whole, start) {
+                (Some(a), Some(b)) => a.min(b),
+                (a, b) => a.or(b)?,
+            };
+            Some((d, *docs, t.as_str()))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(b.2)));
+    found.into_iter().take(FUZZY_CANDIDATES).map(|(_, _, t)| t.to_string()).collect()
+}
+
+/// Typos between two words (a wrong, missing, extra or swapped letter each count as one), or
+/// None if there are more than `max`.
+fn typos(a: &[char], b: &[char], max: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > max {
+        return None;
+    }
+    let (n, m) = (a.len(), b.len());
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=n {
+        let mut row_min = usize::MAX;
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+            row_min = row_min.min(v);
+        }
+        if row_min > max {
+            return None;
+        }
+    }
+    (d[n][m] <= max).then_some(d[n][m])
+}
+
 fn search(conn: &Connection, query: Option<&str>, tag: Option<&str>, any: bool) -> rusqlite::Result<Vec<EntrySummary>> {
     let filters = parse_query(query.unwrap_or(""));
-    let (conds, mut args) = filter_sql(&filters, tag.filter(|t| !t.is_empty()));
+    let fts = fts_query(&filters.text, any);
+    run_search(conn, &filters, tag, fts)
+}
+
+/// Runs a search: with an FTS5 query, best matches first; without one, newest first.
+fn run_search(conn: &Connection, filters: &Filters, tag: Option<&str>, fts: Option<String>) -> rusqlite::Result<Vec<EntrySummary>> {
+    let (conds, mut args) = filter_sql(filters, tag.filter(|t| !t.is_empty()));
 
     let summary = |r: &Row, snippet: String| -> rusqlite::Result<EntrySummary> {
         Ok(EntrySummary {
@@ -516,7 +666,7 @@ fn search(conn: &Connection, query: Option<&str>, tag: Option<&str>, any: bool) 
         })
     };
 
-    if let Some(q) = fts_query(&filters.text, any) {
+    if let Some(q) = fts {
         let sql = format!(
             "SELECT e.id, e.title, snippet(entries_fts, -1, char(1), char(2), '…', 16),
                     e.tags, e.pinned, e.created_at, e.updated_at
@@ -849,6 +999,45 @@ pub fn list_tags(conn: &Connection) -> rusqlite::Result<Vec<TagCount>> {
         .collect();
     out.sort_by(|a, b| b.count.cmp(&a.count).then(a.tag.cmp(&b.tag)));
     Ok(out)
+}
+
+/// Renames a tag on every note that has it, trashed ones included. Renaming to a tag that
+/// already exists merges the two. Returns how many notes changed.
+pub fn rename_tag(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<usize> {
+    let to = normalize_tag(to);
+    if to.is_empty() {
+        return Ok(0);
+    }
+    retag(conn, from, Some(&to))
+}
+
+/// Removes a tag from every note (the notes themselves stay). Returns how many changed.
+pub fn delete_tag(conn: &Connection, tag: &str) -> rusqlite::Result<usize> {
+    retag(conn, tag, None)
+}
+
+fn retag(conn: &Connection, from: &str, to: Option<&str>) -> rusqlite::Result<usize> {
+    let from = normalize_tag(from);
+    if from.is_empty() || to == Some(from.as_str()) {
+        return Ok(0);
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let found: Vec<(i64, String)> = tx
+        .prepare("SELECT id, tags FROM entries WHERE instr(tags, ?1) > 0")?
+        .query_map(params![format!(",{from},")], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, raw) in &found {
+        let tags: Vec<String> =
+            decode_tags(raw).into_iter().filter_map(|t| if t == from { to.map(String::from) } else { Some(t) }).collect();
+        // `updated_at` moves on by a millisecond: a window with the note open sees it changed
+        // (and merges rather than saving over it), while lists keep their order.
+        tx.execute(
+            "UPDATE entries SET tags = ?2, updated_at = updated_at + 1 WHERE id = ?1",
+            params![id, encode_tags(&tags)],
+        )?;
+    }
+    tx.commit()?;
+    Ok(found.len())
 }
 
 /// Every live entry plus its local created/updated date, for Markdown export.
@@ -1253,6 +1442,83 @@ mod tests {
         .unwrap();
         update_entry(&c, e.id, "note", "second", &[]).unwrap();
         assert_eq!(list_entries(&c, Some("second"), None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn typos_are_counted() {
+        let t = |a: &str, b: &str| typos(&a.chars().collect::<Vec<_>>(), &b.chars().collect::<Vec<_>>(), 2);
+        assert_eq!(t("nginx", "nginx"), Some(0));
+        assert_eq!(t("ngnix", "nginx"), Some(1), "swapped letters are one typo");
+        assert_eq!(t("sertificate", "certificate"), Some(1));
+        assert_eq!(t("kubrnetes", "kubernetes"), Some(1));
+        assert_eq!(t("postgress", "postgres"), Some(1));
+        assert_eq!(t("docker", "dkcore"), None);
+    }
+
+    #[test]
+    fn misspelled_searches_find_the_closest_words() {
+        let c = mem();
+        create_entry(&c, "Renew the certificate", "certbot renew --nginx", &["ops".into()]).unwrap();
+        create_entry(&c, "Kubernetes pods", "kubectl get pods", &[]).unwrap();
+        create_entry(&c, "Unrelated", "nothing here", &[]).unwrap();
+
+        assert!(list_entries(&c, Some("ngnix sertificate"), None).unwrap().is_empty());
+        let r = search_fuzzy(&c, "ngnix sertificate", None).unwrap().expect("found");
+        assert_eq!(r.entries.len(), 1);
+        assert_eq!(r.entries[0].title, "Renew the certificate");
+        assert_eq!(r.corrected, "nginx certificate");
+
+        // A word still being typed, misspelled: compared with the start of words.
+        let r = search_fuzzy(&c, "kubrne", None).unwrap().expect("found");
+        assert_eq!(r.entries[0].title, "Kubernetes pods");
+
+        // Filters still apply.
+        assert!(search_fuzzy(&c, "ngnix tag:ops", None).unwrap().is_some());
+        assert!(search_fuzzy(&c, "ngnix tag:home", None).unwrap().is_none());
+        // Nothing to correct, a word with no close match, or too short to guess: nothing.
+        assert!(search_fuzzy(&c, "nginx", None).unwrap().is_none());
+        assert!(search_fuzzy(&c, "nginx zzzzzzzz", None).unwrap().is_none());
+        assert!(search_fuzzy(&c, "kub", None).unwrap().is_none());
+    }
+
+    #[test]
+    fn tags_can_be_renamed_merged_and_removed() {
+        let c = mem();
+        let a = create_entry(&c, "a", "", &["k8s".into(), "ops".into()]).unwrap();
+        let b = create_entry(&c, "b", "", &["kubernetes".into()]).unwrap();
+        let t = create_entry(&c, "trashed", "", &["k8s".into()]).unwrap();
+        trash_entry(&c, t.id).unwrap();
+
+        // Renaming onto an existing tag merges them, trashed notes included.
+        assert_eq!(rename_tag(&c, "#K8s", "Kubernetes").unwrap(), 2);
+        let tags = |id| get_entry(&c, id).unwrap().unwrap().tags;
+        assert_eq!(tags(a.id), ["kubernetes", "ops"]);
+        assert_eq!(tags(b.id), ["kubernetes"]);
+        assert_eq!(tags(t.id), ["kubernetes"]);
+        // The note counts as changed (an open editor notices), but only just.
+        let after = get_entry(&c, a.id).unwrap().unwrap();
+        assert_eq!(after.updated_at, a.updated_at + 1);
+
+        // A tag that is the start of another isn't touched by mistake.
+        let o = create_entry(&c, "o", "", &["ops-team".into()]).unwrap();
+        assert_eq!(delete_tag(&c, "ops").unwrap(), 1);
+        assert_eq!(tags(a.id), ["kubernetes"]);
+        assert_eq!(tags(o.id), ["ops-team"]);
+
+        assert_eq!(rename_tag(&c, "kubernetes", "  ").unwrap(), 0, "an empty name changes nothing");
+        assert_eq!(rename_tag(&c, "missing", "x").unwrap(), 0);
+        assert!(list_entries(&c, Some("tag:kubernetes"), None).unwrap().len() == 2);
+    }
+
+    #[test]
+    fn previews_show_screenshots_and_attachments() {
+        assert_eq!(preview("see ![shot](img:1.png) and [📎 report.pdf](img:2-report.pdf) done"), "see 🖼 and 📎 report.pdf done");
+        let c = mem();
+        create_entry(&c, "shot", "![s](img:1.png)", &[]).unwrap();
+        create_entry(&c, "file", "[📎 a.pdf](img:2-a.pdf)", &[]).unwrap();
+        let titles = |q| list_entries(&c, Some(q), None).unwrap().into_iter().map(|e| e.title).collect::<Vec<_>>();
+        assert_eq!(titles("has:image"), ["shot"]);
+        assert_eq!(titles("has:file"), ["file"]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, parseTags, type TagCount } from "./api";
-import { imageFiles, imageNames, insertImages, IMG_BASE } from "./images";
+import { droppedFiles, imageNames, insertFiles, IMG_BASE } from "./images";
 import {
   ACTIONS,
   comboFromEvent,
@@ -147,10 +147,10 @@ export default function Capture() {
     if (!files.length || !bodyRef.current) return;
     e.preventDefault();
     try {
-      const v = await insertImages(bodyRef.current, files);
+      const v = await insertFiles(bodyRef.current, files);
       if (v !== null) setBody(v);
     } catch (err) {
-      setError(`Couldn’t attach image: ${err}`);
+      setError(err instanceof Error ? err.message : `Couldn’t add the file: ${err}`);
     }
   };
 
@@ -192,10 +192,10 @@ export default function Capture() {
         className="capture-body-input"
         value={body}
         onChange={(e) => setBody(e.target.value)}
-        onPaste={(e) => addImages(imageFiles(e.clipboardData), e)}
-        onDrop={(e) => addImages(imageFiles(e.dataTransfer), e)}
+        onPaste={(e) => addImages(droppedFiles(e.clipboardData), e)}
+        onDrop={(e) => addImages(droppedFiles(e.dataTransfer), e)}
         onDragOver={(e) => e.preventDefault()}
-        placeholder="How? (optional) — commands, steps, links. Paste screenshots with Ctrl+V."
+        placeholder="How? (optional) — commands, steps, links. Paste screenshots or files with Ctrl+V."
         spellCheck={false}
       />
 

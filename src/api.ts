@@ -29,6 +29,12 @@ export interface EntrySummary {
   updatedAt: number;
 }
 
+export interface FuzzyResult {
+  entries: EntrySummary[];
+  /** The search as it was understood, e.g. "nginx certificate" for "ngnix sertificate". */
+  corrected: string;
+}
+
 export interface TagCount {
   tag: string;
   count: number;
@@ -169,6 +175,11 @@ export const api = {
     invoke<EntrySummary[]>("list_entries", { query, tag }),
   /** Entries matching any of the words, best first (for when none has all of them). */
   searchAny: (query: string) => invoke<EntrySummary[]>("search_any", { query }),
+  /**
+   * For when a search finds nothing: the same search with misspelled words swapped for the
+   * closest words in the notes. Null if that finds nothing either.
+   */
+  searchFuzzy: (query: string, tag: string | null = null) => invoke<FuzzyResult | null>("search_fuzzy", { query, tag }),
   getEntry: (id: number) => invoke<Entry | null>("get_entry", { id }),
   createEntry: (title?: string, tags?: string[], body?: string) =>
     invoke<Entry>("create_entry", { title: title ?? null, body: body ?? null, tags: tags ?? null }),
@@ -206,6 +217,14 @@ export const api = {
   /** Deletes for good (blank entries that were never filled in). */
   discardEntry: (id: number) => invoke<void>("discard_entry", { id }),
   listTags: () => invoke<TagCount[]>("list_tags"),
+  /** Renames a tag on every note (to an existing tag: merges them). Returns notes changed. */
+  renameTag: (from: string, to: string) => invoke<number>("rename_tag", { from, to }),
+  /** Removes a tag from every note; the notes stay. Returns notes changed. */
+  deleteTag: (tag: string) => invoke<number>("delete_tag", { tag }),
+  /** Opens a note's attached file (stored name) in the app for that kind of file. */
+  openAttachment: (name: string) => invoke<void>("open_attachment", { name }),
+  /** Phone only: notes shared to the app from other apps since last asked. */
+  takeShared: () => invoke<{ title: string; body: string }[]>("take_shared"),
   appInfo: () => invoke<AppInfo>("app_info"),
   getAutostart: () => invoke<boolean>("get_autostart"),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),

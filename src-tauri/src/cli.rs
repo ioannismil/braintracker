@@ -288,6 +288,13 @@ fn run(cmd: Cmd, json: bool) -> Result<(), String> {
         }
         Cmd::Search { query, limit } => {
             let mut rows = db::list_entries(&conn, Some(&query), None).map_err(e)?;
+            // Nothing found: maybe a word is misspelled. (Not with --json: scripts get exact matches.)
+            if rows.is_empty() && !json {
+                if let Some(f) = db::search_fuzzy(&conn, &query, None).map_err(e)? {
+                    out.line(&format!("No notes match “{query}”. Showing results for “{}”:", f.corrected));
+                    rows = f.entries;
+                }
+            }
             if let Some(n) = limit {
                 rows.truncate(n);
             }
