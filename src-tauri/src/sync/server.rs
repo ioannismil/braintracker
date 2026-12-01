@@ -173,6 +173,25 @@ pub fn handle(host: &Host, path: &str, peer: Option<&str>, pair: Option<&str>, b
     }
 }
 
+/// Turns away a request that can't be from a paired phone (or the phone scanning the code on
+/// screen) before its body is read, so nobody else on the network can make the PC take in
+/// large uploads. Only decides whether to read the body: `handle` still checks everything,
+/// and answers the same way when the request does get that far.
+pub fn refuse_early(host: &Host, path: &str, peer: Option<&str>, pair: Option<&str>) -> Option<Reply> {
+    match (path, peer, pair) {
+        ("/pair", _, Some(token)) => {
+            let pending = host.pairing.lock().ok().and_then(|p| p.clone());
+            let live = pending.is_some_and(|p| p.token == token && p.expires_at > db::now_ms());
+            (!live).then(|| Reply::status(410)) // no such code, or it expired
+        }
+        (_, Some(id), _) => {
+            let known = host.db.lock().map(|c| load_peers(&c).iter().any(|p| p.id == id)).unwrap_or(false);
+            (!known).then(|| Reply::status(401))
+        }
+        _ => Some(Reply::status(401)),
+    }
+}
+
 fn pair_phone(host: &Host, token: &str, body: &[u8]) -> Reply {
     let pending = host.pairing.lock().ok().and_then(|p| p.clone());
     let Some(p) = pending.filter(|p| p.token == token && p.expires_at > db::now_ms()) else {
@@ -360,6 +379,8 @@ pub fn listen(
                 Reply::ok("BrainTracker on this PC can be reached from here. Pair from the BrainTracker phone app.".into())
             } else if *request.method() != tiny_http::Method::Post {
                 Reply::status(405)
+            } else if let Some(refused) = refuse_early(&h, &path, peer.as_deref(), pair.as_deref()) {
+                refused
             } else {
                 let mut body = Vec::new();
                 match request.as_reader().take(MAX_BODY).read_to_end(&mut body) {
