@@ -554,8 +554,23 @@ async fn paste_clipboard_image(app: AppHandle) -> CmdResult<Option<String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         // GTK's clipboard belongs to the main thread; the image arrives in a callback.
         app.run_on_main_thread(move || {
-            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_image(move |_, image| {
-                let _ = tx.send(image.and_then(|p| p.save_to_bufferv("png", &[]).ok()));
+            let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+            clipboard.request_targets(|_, targets| {
+                eprintln!("[debug] targets: {:?}", targets.iter().map(|t| t.name().to_string()).collect::<Vec<_>>());
+            });
+            // A PNG as it is (screenshots are put on the clipboard as PNG); any other image
+            // format through GTK, which turns it into a PNG.
+            clipboard.request_contents(&gtk::gdk::Atom::intern("image/png"), move |clipboard, data| {
+                let png = data.data();
+                eprintln!("[debug] image/png: {} bytes", png.len());
+                if !png.is_empty() {
+                    let _ = tx.send(Some(png));
+                    return;
+                }
+                clipboard.request_image(move |_, image| {
+                    eprintln!("[debug] request_image: {}", image.is_some());
+                    let _ = tx.send(image.and_then(|p| p.save_to_bufferv("png", &[]).ok()));
+                });
             });
         })
         .map_err(err)?;
