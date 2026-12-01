@@ -555,9 +555,8 @@ async fn paste_clipboard_image(app: AppHandle) -> CmdResult<Option<String>> {
         // GTK's clipboard belongs to the main thread; the image arrives in a callback.
         app.run_on_main_thread(move || {
             let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
-            clipboard.request_targets(|_, targets| {
-                eprintln!("[debug] targets: {:?}", targets.iter().map(|t| t.name().to_string()).collect::<Vec<_>>());
-            });
+            let targets = clipboard.wait_for_targets().unwrap_or_default();
+            eprintln!("[debug] targets: {:?}", targets.iter().map(|t| t.name().to_string()).collect::<Vec<_>>());
             // A PNG as it is (screenshots are put on the clipboard as PNG); any other image
             // format through GTK, which turns it into a PNG.
             clipboard.request_contents(&gtk::gdk::Atom::intern("image/png"), move |clipboard, data| {
