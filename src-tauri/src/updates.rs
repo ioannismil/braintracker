@@ -63,8 +63,56 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         .ok_or("No update is pending — check again first.")?;
     let _ = app.emit("update-progress", "downloading");
     update.download_and_install(|_, _| {}, || {}).await.map_err(err)?;
+    #[cfg(target_os = "linux")]
+    if let (Some(appimage), Some(appdir)) = (std::env::var_os("APPIMAGE"), std::env::var("APPDIR").ok()) {
+        relaunch_appimage(&appimage, &appdir);
+        app.cleanup_before_exit();
+        std::process::exit(0);
+    }
     app.restart();
 }
+
+/// Starts the updated AppImage once this copy has quit. Not with app.restart(): the AppImage's
+/// start-up script points LD_LIBRARY_PATH, PATH and GTK's settings inside the running copy,
+/// and passed on, those make the system's programs load its older libraries, so the new copy
+/// failed to start (e.g. "LIBSYSTEMD_254 not found" on distros newer than the build system).
+#[cfg(target_os = "linux")]
+fn relaunch_appimage(appimage: &std::ffi::OsStr, appdir: &str) {
+    let mut cmd = std::process::Command::new("/bin/sh");
+    // A moment's wait lets this copy quit first, so the new one doesn't hand over to it.
+    cmd.arg("-c").arg("sleep 1; exec \"$0\"").arg(appimage);
+    for (key, value) in outside_appimage(std::env::vars(), appdir) {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        };
+    }
+    if let Err(e) = cmd.spawn() {
+        eprintln!("couldn't restart the updated app: {e}");
+    }
+}
+
+/// The environment changes that undo the AppImage's start-up script: variables it set are
+/// removed (None), and search paths it extended lose the entries inside `appdir`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn outside_appimage(vars: impl Iterator<Item = (String, String)>, appdir: &str) -> Vec<(String, Option<String>)> {
+    const SET_BY_APPIMAGE: &[&str] = &["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME"];
+    let appdir = appdir.trim_end_matches('/');
+    let inside = |p: &str| !appdir.is_empty() && (p == appdir || p.starts_with(&format!("{appdir}/")));
+    vars.filter_map(|(key, value)| {
+        if SET_BY_APPIMAGE.contains(&key.as_str()) {
+            return Some((key, None));
+        }
+        if !value.contains(appdir) || appdir.is_empty() {
+            return None;
+        }
+        let kept: Vec<&str> = value.split(':').filter(|p| !p.is_empty() && !inside(p)).collect();
+        let is_list = value.contains(':');
+        Some((key, (is_list && !kept.is_empty()).then(|| kept.join(":"))))
+    })
+    .collect()
+}
+
 
 /// Whether this copy can install an update by itself: not a portable copy, and on Linux only
 /// the AppImage (the AppImage runtime sets APPIMAGE to its own path).
@@ -99,4 +147,36 @@ pub fn start_checker(app: AppHandle) {
 async fn tokio_sleep(d: Duration) {
     // Avoids depending on tokio directly: sleep on a blocking thread.
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::outside_appimage;
+
+    #[test]
+    fn undoes_the_appimage_environment() {
+        let d = "/tmp/.mount_BrainTabc";
+        let vars = [
+            ("LD_LIBRARY_PATH", format!("{d}/usr/lib/:{d}/lib/:")),
+            ("PATH", format!("{d}/usr/bin/:/usr/local/bin:/usr/bin")),
+            ("XDG_DATA_DIRS", format!("{d}/usr/share/:/usr/share:")),
+            ("GTK_PATH", format!("{d}//usr/lib/gtk-3.0")),
+            ("APPIMAGE", "/home/me/BrainTracker.AppImage".to_string()),
+            ("APPIMAGE_EXTRACT_AND_RUN", "1".to_string()),
+            ("HOME", "/home/me".to_string()),
+        ]
+        .map(|(k, v)| (k.to_string(), v));
+        let mut changes = outside_appimage(vars.into_iter(), &format!("{d}/"));
+        changes.sort();
+        assert_eq!(
+            changes,
+            [
+                ("APPIMAGE".to_string(), None),
+                ("GTK_PATH".to_string(), None),
+                ("LD_LIBRARY_PATH".to_string(), None),
+                ("PATH".to_string(), Some("/usr/local/bin:/usr/bin".to_string())),
+                ("XDG_DATA_DIRS".to_string(), Some("/usr/share".to_string())),
+            ]
+        );
+    }
 }
