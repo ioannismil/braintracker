@@ -13,6 +13,7 @@
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-set-size",
+    "core:window:allow-set-resizable",
     "opener:default",
     "opener:allow-reveal-item-in-dir",
     "dialog:allow-open",

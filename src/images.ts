@@ -43,7 +43,7 @@ export function droppedFiles(dt: DataTransfer | null): File[] {
   return files;
 }
 
-const IS_LINUX = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+export const IS_LINUX = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
 /**
  * A pasted screenshot the app reads from the clipboard itself. The WebKitGTK in the Linux

@@ -165,13 +165,15 @@ pub fn parse(args: &[String]) -> Parsed {
             .map_err(|_| Parsed::Error(format!("“{v}” isn’t a note id (ids are numbers — see bt list)")))
     };
     let tags = |t: &Option<String>| t.as_deref().map(crate::db::parse_tags_arg);
+    o.tags = o.tags.take().or_else(|| o.tag.clone());
     let json = o.json;
 
     let Some(&command) = pos.first() else {
         return Parsed::Gui(o.open.then_some(GuiAction::Show));
     };
     let cmd = match command {
-        "list" | "ls" => Cmd::List { tag: o.tag, limit: o.limit.unwrap_or(20) },
+        // --tag and --tags are easy to mix up, so either works everywhere.
+        "list" | "ls" => Cmd::List { tag: o.tag.or(o.tags), limit: o.limit.unwrap_or(20) },
         "search" | "find" => {
             let query = words(1);
             if o.open && o.selection {
@@ -674,6 +676,16 @@ mod tests {
         assert_eq!(p("add --open --selection"), Parsed::Gui(Some(GuiAction::CaptureSelection)));
         assert_eq!(p("search --open --selection"), Parsed::Gui(Some(GuiAction::SearchSelection)));
         assert_eq!(p("show 12 --open"), Parsed::Gui(Some(GuiAction::OpenEntry(12))));
+    }
+
+    #[test]
+    fn tag_and_tags_both_work() {
+        assert_eq!(
+            p("add Fixed it --tag Home"),
+            Parsed::Headless(Cmd::Add { title: "Fixed it".into(), body: None, tags: vec!["home".into()], selection: false }, false)
+        );
+        assert_eq!(p("list --tags docker"), Parsed::Headless(Cmd::List { tag: Some("docker".into()), limit: 20 }, false));
+        assert!(matches!(p("edit 3 --tag wsl"), Parsed::Headless(Cmd::Edit { tags: Some(t), .. }, _) if t == vec!["wsl".to_string()]));
     }
 
     #[test]

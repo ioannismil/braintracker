@@ -154,12 +154,46 @@ struct ShortcutsInfo {
     shortcuts: Shortcuts,
     /// Ids of the system-wide shortcuts that are working (one is missing if another app owns its keys).
     registered: Vec<&'static str>,
+    /// Whether the "with the selected text" shortcuts work (Windows only: see selection.rs).
+    selection: bool,
+    /// Linux under Wayland: apps can't register system-wide shortcuts there, so this is the
+    /// command to bind in the desktop's keyboard settings instead (see system_command).
+    system_command: Option<String>,
 }
 
 fn info_of(h: &Hotkeys) -> ShortcutsInfo {
     ShortcutsInfo {
         shortcuts: h.config.clone(),
         registered: h.registered.iter().map(|(g, _)| g.id()).collect(),
+        selection: cfg!(windows),
+        system_command: system_command(),
+    }
+}
+
+/// Under Wayland, the command for running BrainTracker from a shortcut set in the desktop's
+/// keyboard settings: the AppImage's own path (it has no `bt` on the PATH), otherwise `bt`
+/// (the .deb installs it). None elsewhere, where the app registers the shortcuts itself.
+fn system_command() -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland"))
+        || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    if !wayland {
+        return None;
+    }
+    Some(match std::env::var("APPIMAGE") {
+        Ok(path) => shell_quote(&path),
+        Err(_) => "bt".into(),
+    })
+}
+
+/// `path` as one word for a shell-style command line (what desktops' shortcut settings take).
+fn shell_quote(path: &str) -> String {
+    if path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) {
+        path.to_string()
+    } else {
+        format!("'{}'", path.replace('\'', r"'\''"))
     }
 }
 
@@ -179,6 +213,11 @@ fn unregister_globals(app: &AppHandle, h: &mut Hotkeys) {
 /// (Re)registers the system-wide shortcuts. One may fail if another app already owns it.
 fn register_globals(app: &AppHandle, h: &mut Hotkeys) {
     unregister_globals(app, h);
+    // Under Wayland they'd only work while an X11 app is in front; the desktop's own keyboard
+    // settings are used instead (see system_command).
+    if system_command().is_some() {
+        return;
+    }
     let gs = app.global_shortcut();
     for g in Global::ALL {
         let combo = g.combo(&h.config);
@@ -886,6 +925,13 @@ pub fn run(gui_action: Option<cli::GuiAction>, db: Db) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quotes_paths_for_shortcut_commands() {
+        assert_eq!(shell_quote("/home/me/BrainTracker.AppImage"), "/home/me/BrainTracker.AppImage");
+        assert_eq!(shell_quote("/home/me/My Apps/BT.AppImage"), "'/home/me/My Apps/BT.AppImage'");
+        assert_eq!(shell_quote("/tmp/it's.AppImage"), r"'/tmp/it'\''s.AppImage'");
+    }
 
     #[test]
     fn shortcut_formats_parse() {

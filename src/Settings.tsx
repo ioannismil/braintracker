@@ -8,6 +8,7 @@ import PhoneSync from "./PhoneSync";
 import Placeholders from "./Placeholders";
 import Tags from "./Tags";
 import UpdateBanner from "./UpdateBanner";
+import { toast } from "./markdown";
 import {
   ACTIONS,
   comboFromEvent,
@@ -15,7 +16,9 @@ import {
   findClash,
   isUsableCombo,
   pretty,
+  SELECTION_ACTIONS,
   shortcutsApi,
+  SYSTEM_BINDINGS,
   type ShortcutAction,
   type ShortcutScope,
   type Shortcuts,
@@ -169,7 +172,18 @@ export default function Settings({ info, onChange, onClose, onUpdateFound, befor
 
   const isDefault = ACTIONS.every((a) => info.shortcuts[a.id] === DEFAULT_SHORTCUTS[a.id]);
   const unavailable = (id: ShortcutAction) =>
-    ACTIONS.find((a) => a.id === id)?.scope === "global" && !!info.shortcuts[id] && !info.registered.includes(id);
+    !info.systemCommand &&
+    ACTIONS.find((a) => a.id === id)?.scope === "global" &&
+    !!info.shortcuts[id] &&
+    !info.registered.includes(id);
+  /** The shortcuts that can work here ("with the selected text" is Windows only). */
+  const shown = (scope: ShortcutScope) =>
+    ACTIONS.filter((a) => a.scope === scope && (info.selection || !SELECTION_ACTIONS.includes(a.id)));
+  const copy = (text: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => toast("Copied"),
+      () => toast("Couldn’t copy — select the command and copy it instead"),
+    );
 
   return (
     <div className="overlay" onMouseDown={onClose}>
@@ -214,8 +228,33 @@ export default function Settings({ info, onChange, onClose, onUpdateFound, befor
             {GROUPS.map((g) => (
               <div key={g.scope}>
                 <h3 className="sc-group">{g.title}</h3>
+                {g.scope === "global" && info.systemCommand ? (
+                  <div className="sc-system">
+                    <p className="hint">
+                      Your desktop (Wayland) doesn’t let apps set keys that work everywhere, so add them in your
+                      system’s keyboard settings — on GNOME: <b>Settings → Keyboard → View and Customize Shortcuts →
+                      Custom Shortcuts</b> — with these commands:
+                    </p>
+                    <div className="sc-list">
+                      {SYSTEM_BINDINGS.map((b) => {
+                        const command = `${info.systemCommand} ${b.args}`;
+                        return (
+                          <div key={b.args} className="sc-row">
+                            <span className="sc-label">{b.label}</span>
+                            <span className="sc-command">
+                              <code>{command}</code>
+                              <button className="tool" onClick={() => copy(command)}>
+                                Copy
+                              </button>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
                 <div className="sc-list">
-                  {ACTIONS.filter((a) => a.scope === g.scope).map((a) => (
+                  {shown(g.scope).map((a) => (
                     <div key={a.id} className="sc-row">
                       <span className="sc-label">
                         {a.label}
@@ -235,6 +274,7 @@ export default function Settings({ info, onChange, onClose, onUpdateFound, befor
                     </div>
                   ))}
                 </div>
+                )}
               </div>
             ))}
             {scError && <p className="sc-error">{scError}</p>}

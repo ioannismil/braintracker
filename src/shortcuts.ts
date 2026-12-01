@@ -22,7 +22,24 @@ export interface ShortcutsInfo {
   shortcuts: Shortcuts;
   /** System-wide shortcuts that are working (one is missing if another app owns its keys). */
   registered: ShortcutAction[];
+  /** Whether the "with the selected text" shortcuts work (Windows only). */
+  selection: boolean;
+  /**
+   * Linux under Wayland: apps can't set system-wide shortcuts there, so they're bound in the
+   * desktop's keyboard settings to this command (the AppImage's path, or bt) plus SYSTEM_BINDINGS.
+   */
+  systemCommand: string | null;
 }
+
+/** What to bind in the desktop's keyboard settings when the app can't (see systemCommand). */
+export const SYSTEM_BINDINGS: { label: string; args: string }[] = [
+  { label: "Quick capture", args: "add --open" },
+  { label: "Quick search", args: "search --open" },
+  { label: "Show BrainTracker", args: "--open" },
+];
+
+/** The "with the selected text" shortcuts, left out where they can't work. */
+export const SELECTION_ACTIONS: ShortcutAction[] = ["captureSelection", "spotlightSelection"];
 
 export const DEFAULT_SHORTCUTS: Shortcuts = {
   showMain: "Ctrl+Shift+Space",

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { api, type Entry, type EntrySummary } from "./api";
+import { IS_LINUX } from "./images";
 import { longDate, shortWhen } from "./format";
 import { handleMarkdownClick, renderMarkdown } from "./markdown";
 import Snippet from "./Snippet";
@@ -105,7 +106,15 @@ export default function Spotlight() {
       const h = Math.ceil(el.getBoundingClientRect().height);
       if (h && h !== last) {
         last = h;
-        win.setSize(new LogicalSize(WIDTH, h)).catch(() => {});
+        const size = new LogicalSize(WIDTH, h);
+        if (IS_LINUX) {
+          // GTK grows a window that can't be resized but never shrinks it, so it's resizable for a moment.
+          win
+            .setResizable(true)
+            .then(() => win.setSize(size))
+            .then(() => win.setResizable(false))
+            .catch(() => {});
+        } else win.setSize(size).catch(() => {});
       }
     };
     const ro = new ResizeObserver(fit);
