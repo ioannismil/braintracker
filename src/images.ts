@@ -43,7 +43,21 @@ export function droppedFiles(dt: DataTransfer | null): File[] {
   return files;
 }
 
+/**
+ * Pasted screenshots that arrived empty. On Linux, WebKitGTK hands a pasted image to the
+ * page as an empty file, so the app reads it from the clipboard instead.
+ */
+const onClipboard = new WeakSet<File>();
+
+/** Files in a paste: like droppedFiles, with empty screenshots read from the clipboard. */
+export function pastedFiles(dt: DataTransfer | null): File[] {
+  const files = droppedFiles(dt);
+  for (const f of files) if (isImage(f) && f.size === 0) onClipboard.add(f);
+  return files;
+}
+
 async function saveImage(file: File): Promise<string> {
+  if (onClipboard.has(file)) return invoke<string>("paste_clipboard_image");
   const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<string>("save_image", bytes, { headers: { "x-ext": ext } });

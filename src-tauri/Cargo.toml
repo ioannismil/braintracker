@@ -50,6 +50,11 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 # Windows' built-in OCR (reads the text in screenshots for search)
 windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage", "Storage_Streams", "Win32_System_WinRT"] }
 
+# Reading pasted screenshots from the clipboard (WebKitGTK hands them to the page empty).
+# The same GTK that Tauri already uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
 [profile.release]
 codegen-units = 1
 lto = true

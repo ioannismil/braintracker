@@ -8,7 +8,7 @@ import Trash from "./Trash";
 import History from "./History";
 import Snippet from "./Snippet";
 import type { UpdateInfo } from "./api";
-import { droppedFiles, imageNames, insertFiles, IMG_BASE } from "./images";
+import { droppedFiles, imageNames, insertFiles, IMG_BASE, pastedFiles } from "./images";
 import { mergeNote, type Version } from "./merge";
 import { handleMarkdownClick, isInsideCopyButton, renderMarkdown, toast } from "./markdown";
 import {
@@ -775,7 +775,7 @@ export default function App() {
                   value={draft.body}
                   onChange={(e) => edit({ body: e.target.value })}
                   onKeyDown={onBodyKey}
-                  onPaste={(e) => addFiles(droppedFiles(e.clipboardData), e)}
+                  onPaste={(e) => addFiles(pastedFiles(e.clipboardData), e)}
                   onDrop={(e) => addFiles(droppedFiles(e.dataTransfer), e)}
                   onDragOver={(e) => e.preventDefault()}
                   spellCheck={false}

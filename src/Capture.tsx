@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, parseTags, type TagCount } from "./api";
-import { droppedFiles, imageNames, insertFiles, IMG_BASE } from "./images";
+import { droppedFiles, imageNames, insertFiles, IMG_BASE, pastedFiles } from "./images";
 import {
   ACTIONS,
   comboFromEvent,
@@ -192,7 +192,7 @@ export default function Capture() {
         className="capture-body-input"
         value={body}
         onChange={(e) => setBody(e.target.value)}
-        onPaste={(e) => addImages(droppedFiles(e.clipboardData), e)}
+        onPaste={(e) => addImages(pastedFiles(e.clipboardData), e)}
         onDrop={(e) => addImages(droppedFiles(e.dataTransfer), e)}
         onDragOver={(e) => e.preventDefault()}
         placeholder="How? (optional) — commands, steps, links. Paste screenshots or files with Ctrl+V."

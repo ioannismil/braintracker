@@ -374,6 +374,7 @@ dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
  "getrandom 0.3.4",
+ "gtk",
  "if-addrs",
  "qrcode",
  "rusqlite",
