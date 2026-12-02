@@ -8,7 +8,7 @@ import Trash from "./Trash";
 import History from "./History";
 import Snippet from "./Snippet";
 import type { UpdateInfo } from "./api";
-import { droppedFiles, imageNames, insertFiles, IMG_BASE } from "./images";
+import { droppedFiles, imageNames, insertFiles, IMG_BASE, pastedFiles } from "./images";
 import { mergeNote, type Version } from "./merge";
 import { handleMarkdownClick, isInsideCopyButton, renderMarkdown, toast } from "./markdown";
 import {
@@ -83,6 +83,8 @@ export default function App() {
   const [scInfo, setScInfo] = useState<ShortcutsInfo>({
     shortcuts: DEFAULT_SHORTCUTS,
     registered: ["showMain", "capture", "captureSelection", "spotlight", "spotlightSelection"],
+    selection: true,
+    systemCommand: null,
   });
   const sc = scInfo.shortcuts;
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -775,7 +777,7 @@ export default function App() {
                   value={draft.body}
                   onChange={(e) => edit({ body: e.target.value })}
                   onKeyDown={onBodyKey}
-                  onPaste={(e) => addFiles(droppedFiles(e.clipboardData), e)}
+                  onPaste={(e) => addFiles(pastedFiles(e.clipboardData), e)}
                   onDrop={(e) => addFiles(droppedFiles(e.dataTransfer), e)}
                   onDragOver={(e) => e.preventDefault()}
                   spellCheck={false}
@@ -812,21 +814,36 @@ export default function App() {
               <li>
                 <kbd>{pretty(sc.preview)}</kbd> toggle preview
               </li>
-              <li>
-                <kbd>{pretty(sc.capture)}</kbd> quick capture from anywhere
-              </li>
-              <li>
-                <kbd>{pretty(sc.captureSelection)}</kbd> quick capture with the text you have selected
-              </li>
-              <li>
-                <kbd>{pretty(sc.spotlight)}</kbd> quick search from anywhere
-              </li>
-              <li>
-                <kbd>{pretty(sc.spotlightSelection)}</kbd> quick search for the text you have selected
-              </li>
-              <li>
-                <kbd>{pretty(sc.showMain)}</kbd> show / hide this window from anywhere
-              </li>
+              {scInfo.systemCommand ? (
+                <li>
+                  Quick capture and quick search from anywhere:{" "}
+                  <button className="link" onClick={() => setSettingsTab("shortcuts")}>
+                    set up keys in your system settings…
+                  </button>
+                </li>
+              ) : (
+                <>
+                  <li>
+                    <kbd>{pretty(sc.capture)}</kbd> quick capture from anywhere
+                  </li>
+                  {scInfo.selection && (
+                    <li>
+                      <kbd>{pretty(sc.captureSelection)}</kbd> quick capture with the text you have selected
+                    </li>
+                  )}
+                  <li>
+                    <kbd>{pretty(sc.spotlight)}</kbd> quick search from anywhere
+                  </li>
+                  {scInfo.selection && (
+                    <li>
+                      <kbd>{pretty(sc.spotlightSelection)}</kbd> quick search for the text you have selected
+                    </li>
+                  )}
+                  <li>
+                    <kbd>{pretty(sc.showMain)}</kbd> show / hide this window from anywhere
+                  </li>
+                </>
+              )}
               <li>
                 <button className="link" onClick={() => setSettingsTab("shortcuts")}>
                   Change shortcuts…

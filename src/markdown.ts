@@ -1,7 +1,6 @@
 import type { MouseEvent } from "react";
 import { marked } from "marked";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, prefsApi } from "./api";
 import { findBlanks, fillBlanks, PLACEHOLDER, type Blank } from "./blanks";
 import { IMG_BASE, resolveImages } from "./images";
@@ -211,7 +210,7 @@ export function handleMarkdownClick(e: MouseEvent): boolean {
     // An attached file: opened in its own app, not the browser.
     if (href.startsWith(IMG_BASE)) {
       api.openAttachment(decodeURIComponent(href.slice(IMG_BASE.length))).catch((err) => toast(String(err)));
-    } else if (/^(https?:|mailto:)/i.test(href)) openUrl(href);
+    } else if (/^(https?:|mailto:)/i.test(href)) api.openLink(href).catch((err) => toast(String(err)));
     return true;
   }
   return false;

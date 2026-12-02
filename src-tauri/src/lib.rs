@@ -442,19 +442,50 @@ fn open_attachment(app: AppHandle, name: String) -> CmdResult<()> {
         return Err("This file isn’t on this device yet: it comes over with the next sync.".into());
     }
     #[cfg(desktop)]
-    let opened = if runs_code(&name) {
-        app.opener().reveal_item_in_dir(&path)
+    if runs_code(&name) {
+        app.opener().reveal_item_in_dir(&path).map_err(err)
     } else {
-        app.opener().open_path(path.to_string_lossy(), None::<&str>)
-    };
+        open_outside(&app, &path.to_string_lossy(), false)
+    }
     // On a phone, MainActivity.kt hands the file to an app that can show it.
     #[cfg(mobile)]
-    let opened = if runs_code(&name) {
-        return Err("Program files can’t be opened from a note on the phone.".into());
+    if runs_code(&name) {
+        Err("Program files can’t be opened from a note on the phone.".into())
     } else {
-        app.opener().open_url(format!("btopen:{name}"), None::<&str>)
-    };
-    opened.map_err(err)
+        app.opener().open_url(format!("btopen:{name}"), None::<&str>).map_err(err)
+    }
+}
+
+/// Opens a web or email link from a note (or the update banner) in the usual app for it.
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> CmdResult<()> {
+    let lower = url.to_ascii_lowercase();
+    if !["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s)) {
+        return Err("Only web and email links can be opened.".into());
+    }
+    open_outside(&app, &url, true)
+}
+
+/// Opens a file or web address in the app that usually opens it. From the AppImage, xdg-open
+/// runs with the system's own environment (see updates::leave_appimage).
+fn open_outside(app: &AppHandle, target: &str, is_url: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() {
+        use std::process::{Command, Stdio};
+        let mut cmd = Command::new("xdg-open");
+        cmd.arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        updates::leave_appimage(&mut cmd);
+        let mut child = cmd.spawn().map_err(|e| format!("Couldn’t open it: {e}"))?;
+        std::thread::spawn(move || child.wait());
+        return Ok(());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    if is_url {
+        app.opener().open_url(target, None::<&str>)
+    } else {
+        app.opener().open_path(target, None::<&str>)
+    }
+    .map_err(err)
 }
 
 /// Notes shared to the phone app from other apps (Android's Share menu), files stored.
@@ -504,6 +535,45 @@ fn save_image(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
         .unwrap_or("png")
         .to_string();
     store_image(&app, &bytes, &ext)
+}
+
+/// Stores the image on the clipboard and returns its file name, or None if there's no image.
+/// The WebKitGTK in the Linux AppImage leaves pasted images out of the paste event, so the
+/// page asks for them here instead.
+#[tauri::command]
+async fn paste_clipboard_image(app: AppHandle) -> CmdResult<Option<String>> {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::*;
+        let (tx, rx) = std::sync::mpsc::channel();
+        // GTK's clipboard belongs to the main thread; the image arrives in a callback.
+        app.run_on_main_thread(move || {
+            let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+            // A PNG as it is (screenshots are put on the clipboard as PNG); any other image
+            // format through GTK, which turns it into a PNG.
+            clipboard.request_contents(&gtk::gdk::Atom::intern("image/png"), move |clipboard, data| {
+                let png = data.data();
+                if !png.is_empty() {
+                    let _ = tx.send(Some(png));
+                    return;
+                }
+                clipboard.request_image(move |_, image| {
+                    let _ = tx.send(image.and_then(|p| p.save_to_bufferv("png", &[]).ok()));
+                });
+            });
+        })
+        .map_err(err)?;
+        match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(Some(png)) => store_image(&app, &png, "png").map(Some),
+            Ok(None) => Ok(None),
+            Err(_) => Err("Couldn’t read the pasted image.".into()),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
 }
 
 #[derive(Serialize)]
@@ -721,6 +791,7 @@ pub fn run() {
             delete_tag,
             save_attachment,
             open_attachment,
+            open_link,
             take_shared,
             list_trash,
             trash_count,

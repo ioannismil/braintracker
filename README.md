@@ -180,8 +180,8 @@ Grab the latest version from the **[Releases page](https://github.com/ioannismil
 **Updating:** automatic — BrainTracker shows *"Update available"* in the sidebar; click **Install & restart**. (You can also check from **Settings → Updates**.) Portable users download the new zip and copy their `data` folder over.
 
 **Linux:** 64-bit x86, Ubuntu 22.04 or newer (or a distro of the same age). The AppImage updates itself like the Windows installer; the `.deb` tells you when there's a new version, and you install it the same way. A few things work differently from Windows:
-- **System-wide shortcuts** (quick capture, quick search) need an X11 session. Under Wayland (the default on recent GNOME and KDE) the desktop doesn't let apps register them: bind keys in your desktop's keyboard settings to `bt add --open` (quick capture) and `bt search --open` (quick search) instead.
-- **Capture selected text** opens quick capture without the selected text.
+- **System-wide shortcuts** (quick capture, quick search) need an X11 session. Under Wayland (the default on recent GNOME and KDE) the desktop doesn't let apps register them, so bind keys in your desktop's keyboard settings instead (on GNOME: **Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts**). **Settings → Shortcuts** in BrainTracker shows the exact commands to use, with a Copy button: `bt add --open` (quick capture), `bt search --open` (quick search) and `bt --open` with the `.deb`; with the AppImage, its own path in place of `bt`, e.g. `~/Apps/BrainTracker.AppImage add --open`.
+- **Capture or search the selected text** isn't available (those two shortcuts are hidden on Linux).
 - **Searching the text in screenshots** uses Windows' built-in OCR, so on Linux screenshots aren't read (text read on a Windows PC still syncs over).
 - The tray icon needs an AppIndicator extension on GNOME.
 - **Blank window?** Some graphics setups need `WEBKIT_DISABLE_COMPOSITING_MODE=1 braintracker` as well (BrainTracker already turns off WebKit's GPU-buffer renderer, the usual cause).

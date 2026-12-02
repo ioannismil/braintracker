@@ -43,7 +43,29 @@ export function droppedFiles(dt: DataTransfer | null): File[] {
   return files;
 }
 
-async function saveImage(file: File): Promise<string> {
+export const IS_LINUX = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+
+/**
+ * A pasted screenshot the app reads from the clipboard itself. The WebKitGTK in the Linux
+ * AppImage leaves pasted images out of the paste entirely (no types, files or text), so on
+ * Linux a paste with nothing in it asks the app for the clipboard's image.
+ */
+const onClipboard = new WeakSet<File>();
+
+/** Files in a paste: like droppedFiles, plus on Linux a screenshot WebKitGTK left out. */
+export function pastedFiles(dt: DataTransfer | null): File[] {
+  const files = droppedFiles(dt);
+  if (IS_LINUX && dt && !files.length && !dt.getData("text/plain") && !dt.getData("text/html")) {
+    const f = new File([], "screenshot.png", { type: "image/png" });
+    onClipboard.add(f);
+    files.push(f);
+  }
+  return files;
+}
+
+/** The stored file name, or null for a paste from a clipboard that had no image after all. */
+async function saveImage(file: File): Promise<string | null> {
+  if (onClipboard.has(file)) return invoke<string | null>("paste_clipboard_image");
   const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<string>("save_image", bytes, { headers: { "x-ext": ext } });
@@ -59,13 +81,17 @@ const label = (f: File) => (f.name || "file").replace(/[[\]\r\n]/g, "");
 
 /** Markdown for each file: screenshots shown in the note, other files attached. */
 async function markdownFor(files: File[]): Promise<string[]> {
-  return Promise.all(
+  const refs = await Promise.all(
     files.map(async (f) => {
-      if (isImage(f)) return `![screenshot](img:${await saveImage(f)})`;
+      if (isImage(f)) {
+        const name = await saveImage(f);
+        return name && `![screenshot](img:${name})`;
+      }
       if (f.size > MAX_ATTACHMENT) throw new Error(`${f.name} is larger than 50 MB, too big to attach.`);
       return `[📎 ${label(f)}](img:${await saveAttachment(f)})`;
     }),
   );
+  return refs.filter((r): r is string => !!r);
 }
 
 /**
@@ -78,6 +104,7 @@ export async function insertFiles(ta: HTMLTextAreaElement, files: File[]): Promi
   const start = ta.selectionStart;
   const end = ta.selectionEnd;
   const refs = await markdownFor(files);
+  if (!refs.length) return null;
   const before = ta.value.slice(0, start);
   const lead = before && !before.endsWith("\n") ? "\n" : "";
   const text = lead + refs.join("\n") + "\n";

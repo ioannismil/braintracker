@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { updateApi, type UpdateInfo } from "./api";
+import { api, updateApi, type UpdateInfo } from "./api";
 
 interface Props {
   info: UpdateInfo;
@@ -33,7 +32,7 @@ export default function UpdateBanner({ info, beforeInstall, onDismiss }: Props) 
       {state === "error" && <span className="bad">Update failed: {error}</span>}
       <div className="actions">
         {info.portable ? (
-          <button className="tool on" onClick={() => openUrl(info.releasesUrl)}>
+          <button className="tool on" onClick={() => api.openLink(info.releasesUrl)}>
             Download from GitHub ↗
           </button>
         ) : (
@@ -41,7 +40,7 @@ export default function UpdateBanner({ info, beforeInstall, onDismiss }: Props) 
             {state === "installing" ? "Downloading… the app will restart" : "Install & restart"}
           </button>
         )}
-        <button className="tool" onClick={() => openUrl(info.releasesUrl)}>
+        <button className="tool" onClick={() => api.openLink(info.releasesUrl)}>
           What’s new
         </button>
         {onDismiss && state !== "installing" && (

@@ -92,6 +92,22 @@ fn relaunch_appimage(appimage: &std::ffi::OsStr, appdir: &str) {
     }
 }
 
+/// Makes `cmd` run with the system's own environment instead of the AppImage's (see
+/// relaunch_appimage): programs started with the AppImage's crash, e.g. LibreOffice opening an
+/// attached file ("symbol lookup error … libcurl.so.4"). Changes nothing outside an AppImage.
+#[cfg(target_os = "linux")]
+pub(crate) fn leave_appimage(cmd: &mut std::process::Command) {
+    let (Some(_), Ok(appdir)) = (std::env::var_os("APPIMAGE"), std::env::var("APPDIR")) else {
+        return;
+    };
+    for (key, value) in outside_appimage(std::env::vars(), &appdir) {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        };
+    }
+}
+
 /// The environment changes that undo the AppImage's start-up script: variables it set are
 /// removed (None), and search paths it extended lose the entries inside `appdir`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
