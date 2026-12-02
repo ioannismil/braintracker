@@ -67,8 +67,8 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build the AppImage and .deb
-        run: npx tauri build --bundles appimage,deb
+      - name: Build the AppImage, .deb and .rpm
+        run: npx tauri build --bundles appimage,deb,rpm
 
       - uses: actions/upload-artifact@v4
         with:
@@ -76,4 +76,5 @@ jobs:
           path: |
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
           retention-days: 7

@@ -1,7 +1,7 @@
 //! Auto-update from GitHub Releases (signed with the key in the TAURI_SIGNING_PRIVATE_KEY secret).
 //!
 //! Installed copies download and run the new installer in the background, then restart; on
-//! Linux the AppImage replaces itself. Portable copies and the Linux .deb (whose files belong
+//! Linux the AppImage replaces itself. Portable copies and the Linux .deb/.rpm (whose files belong
 //! to the package manager) only get told that a new version exists.
 
 use crate::{err, portable_dir, prefs};
@@ -22,7 +22,7 @@ pub struct UpdateInfo {
     version: String,
     current: String,
     notes: Option<String>,
-    /// Can't install itself (portable copy, Linux .deb): show a download link instead.
+    /// Can't install itself (portable copy, Linux .deb/.rpm): show a download link instead.
     portable: bool,
     releases_url: String,
 }

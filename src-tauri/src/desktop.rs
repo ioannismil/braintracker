@@ -172,7 +172,7 @@ fn info_of(h: &Hotkeys) -> ShortcutsInfo {
 
 /// Under Wayland, the command for running BrainTracker from a shortcut set in the desktop's
 /// keyboard settings: the AppImage's own path (it has no `bt` on the PATH), otherwise `bt`
-/// (the .deb installs it). None elsewhere, where the app registers the shortcuts itself.
+/// (the .deb and .rpm install it). None elsewhere, where the app registers the shortcuts itself.
 fn system_command() -> Option<String> {
     if !cfg!(target_os = "linux") {
         return None;
