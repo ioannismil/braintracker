@@ -232,6 +232,8 @@
   .hero h1 em { font-style: normal; color: var(--accent-ink); }
   .hero .lede { font-size: clamp(1.05rem, 2vw, 1.25rem); color: var(--muted); max-width: 40em; margin: 22px auto 0; }
   .cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 34px; text-align: left; }
+  .cta-alt { margin: 12px 0 0; color: var(--muted); font-size: 0.9rem; }
+  .cta-alt a { color: var(--accent-ink); }
   .facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; margin-top: 20px; color: var(--muted); font-size: 0.9rem; list-style: none; padding: 0; }
   .facts li::before { content: "✓"; color: var(--accent-ink); font-weight: 700; margin-right: 6px; }
 
@@ -692,9 +694,10 @@
         <div class="dl-card reveal" data-os="linux">
           <div class="ico" aria-hidden="true">🐧</div>
           <h3>Linux</h3>
-          <p>64-bit, Ubuntu 22.04 or newer and other distros of that age. The AppImage runs anywhere and updates itself; the .deb installs on Debian, Ubuntu and Mint.</p>
+          <p>64-bit, Ubuntu 22.04 or newer and other distros of that age. The AppImage runs anywhere and updates itself; the .deb installs on Debian, Ubuntu and Mint, the .rpm on Fedora, RHEL, Rocky and Alma.</p>
           <a class="btn btn-ghost" data-dl="appimage" href="https://github.com/ioannismil/braintracker/releases/latest">Download AppImage</a>
           <a class="btn btn-ghost" data-dl="deb" href="https://github.com/ioannismil/braintracker/releases/latest">Download .deb</a>
+          <a class="btn btn-ghost" data-dl="rpm" href="https://github.com/ioannismil/braintracker/releases/latest">Download .rpm</a>
           <div class="size" data-size="appimage"></div>
         </div>
         <div class="dl-card reveal">
@@ -710,7 +713,7 @@
         <strong>Windows says "Windows protected your PC"?</strong> BrainTracker isn't code-signed yet, so SmartScreen may warn you. Click <strong>More info → Run anyway</strong>. It uses the Microsoft Edge WebView2 runtime, already installed on Windows 11 and up-to-date Windows 10.
       </div>
       <div class="note reveal">
-        <strong>On Linux:</strong> make the AppImage executable (<code>chmod +x BrainTracker_*.AppImage</code>) and run it, or install the .deb with <code>sudo apt install ./BrainTracker_*.deb</code>. System-wide shortcuts need an X11 session; under Wayland, bind <code>bt add --open</code> and <code>bt search --open</code> to keys in your desktop's settings. Screenshot text search (OCR) is Windows-only.
+        <strong>On Linux:</strong> make the AppImage executable (<code>chmod +x BrainTracker_*.AppImage</code>) and run it, or install the .deb with <code>sudo apt install ./BrainTracker_*.deb</code> or the .rpm with <code>sudo dnf install ./BrainTracker_*.rpm</code>. System-wide shortcuts need an X11 session; under Wayland, bind <code>bt add --open</code> and <code>bt search --open</code> to keys in your desktop's settings. Screenshot text search (OCR) is Windows-only.
       </div>
     </div>
   </section>
@@ -733,7 +736,7 @@
   // version, so they're looked up from GitHub's public API; if that fails, the buttons still go to
   // the latest release page.
   (function () {
-    var patterns = { setup: /_x64-setup\.exe$/, portable: /_x64_portable\.zip$/, apk: /_android\.apk$/, appimage: /_amd64\.AppImage$/, deb: /_amd64\.deb$/ };
+    var patterns = { setup: /_x64-setup\.exe$/, portable: /_x64_portable\.zip$/, apk: /_android\.apk$/, appimage: /_amd64\.AppImage$/, deb: /_amd64\.deb$/, rpm: /_x86_64\.rpm$/ };
     function mb(bytes) { return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + " MB"; }
     fetch("https://api.github.com/repos/ioannismil/braintracker/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
@@ -755,18 +758,35 @@
       .catch(function () {});
   })();
 
-  // On a Linux desktop, lead with the Linux download.
+  // On a Linux desktop, lead with the Linux download: the distro's own package when the browser
+  // names the distro (only some builds of Firefox do), otherwise the AppImage, with links to the
+  // packages under it.
   (function () {
     var ua = navigator.userAgent;
     if (!/Linux/.test(ua) || /Android/.test(ua)) return;
     var cta = document.querySelector(".hero .cta"), linux = cta && cta.querySelector('[data-os="linux"]'), win = cta && cta.querySelector('[data-dl="setup"]');
     if (!linux || !win) return;
+    var pkg = /Ubuntu|Debian|Mint|Pop!_OS|elementary/i.test(ua) ? ["deb", ".deb for " + (ua.match(/Ubuntu|Debian|Mint|Pop!_OS|elementary/i) || ["Debian"])[0]]
+      : /Fedora|Red Hat|CentOS|Rocky|AlmaLinux/i.test(ua) ? ["rpm", ".rpm for " + (ua.match(/Fedora|Red Hat|CentOS|Rocky|AlmaLinux/i) || ["Fedora"])[0]]
+      : null;
+    if (pkg) {
+      linux.setAttribute("data-dl", pkg[0]);
+      linux.querySelector("small").textContent = pkg[1];
+    }
+    var rel = "https://github.com/ioannismil/braintracker/releases/latest";
+    var alt = document.createElement("p");
+    alt.className = "cta-alt";
+    var others = [["deb", ".deb", "Ubuntu, Debian, Mint"], ["rpm", ".rpm", "Fedora, RHEL"], ["appimage", "AppImage", "any distro, updates itself"]]
+      .filter(function (o) { return o[0] !== (pkg ? pkg[0] : "appimage"); })
+      .map(function (o) { return '<a data-dl="' + o[0] + '" href="' + rel + '">' + o[1] + "</a> (" + o[2] + ")"; });
+    alt.innerHTML = "Or get the " + others.join(" or the ");
+    cta.parentNode.insertBefore(alt, cta.nextSibling);
     linux.className = "btn btn-primary"; win.className = "btn btn-ghost";
     cta.insertBefore(linux, cta.firstChild);
     var card = document.querySelector('.dl-card[data-os="linux"]'), featured = document.querySelector(".dl-card.featured");
     if (card && featured) {
       featured.classList.remove("featured"); featured.querySelector(".btn-primary").className = "btn btn-ghost";
-      card.classList.add("featured"); card.querySelector(".btn").className = "btn btn-primary";
+      card.classList.add("featured"); card.querySelector('[data-dl="' + (pkg ? pkg[0] : "appimage") + '"]').className = "btn btn-primary";
       card.parentNode.insertBefore(card, card.parentNode.firstChild);
     }
   })();
