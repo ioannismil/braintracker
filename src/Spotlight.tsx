@@ -101,20 +101,15 @@ export default function Spotlight() {
     const el = rootRef.current;
     if (!el) return;
     const win = getCurrentWindow();
+    // GTK grows a window that can't be resized but never shrinks it, so on Linux this one can
+    // be (it has no frame to drag anyway).
+    if (IS_LINUX) win.setResizable(true).catch(() => {});
     let last = 0;
     const fit = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
       if (h && h !== last) {
         last = h;
-        const size = new LogicalSize(WIDTH, h);
-        if (IS_LINUX) {
-          // GTK grows a window that can't be resized but never shrinks it, so it's resizable for a moment.
-          win
-            .setResizable(true)
-            .then(() => win.setSize(size))
-            .then(() => win.setResizable(false))
-            .catch(() => {});
-        } else win.setSize(size).catch(() => {});
+        win.setSize(new LogicalSize(WIDTH, h)).catch(() => {});
       }
     };
     const ro = new ResizeObserver(fit);
