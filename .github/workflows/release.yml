@@ -1,7 +1,7 @@
 name: Release
 
 # Every push to main ships a new release: an installer plus a portable zip, and the Linux
-# (.AppImage, .deb) and Android (.apk) apps, added to the same release by the jobs below.
+# (.AppImage, .deb, .rpm) and Android (.apk) apps, added to the same release by the jobs below.
 # Version = <major.minor from tauri.conf.json>.<workflow run number>, e.g. v0.1.42.
 # Docs-only changes don't trigger a release; add [skip ci] to a commit message to skip one.
 on:
@@ -138,6 +138,7 @@ jobs:
             echo "| **Portable** (no install — unzip and run, data stays in the folder) | \`BrainTracker_${v}_x64_portable.zip\` |"
             echo "| **Linux AppImage** (any distro — \`chmod +x\` and run, updates itself) | \`BrainTracker_${v}_amd64.AppImage\` |"
             echo "| **Linux .deb** (Debian, Ubuntu, Mint…) | \`BrainTracker_${v}_amd64.deb\` |"
+            echo "| **Linux .rpm** (Fedora, RHEL, Rocky, Alma…) | \`BrainTracker_${v}_x86_64.rpm\` |"
             echo "| **Android** | \`BrainTracker_${v}_android.apk\` |"
             echo
             echo "The Linux and Android files appear a few minutes after the Windows ones."
@@ -211,15 +212,15 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build the AppImage and .deb
+      - name: Build the AppImage, .deb and .rpm
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            npx tauri build --bundles appimage,deb --config src-tauri/tauri.release.conf.json
+            npx tauri build --bundles appimage,deb,rpm --config src-tauri/tauri.release.conf.json
           else
-            npx tauri build --bundles appimage,deb
+            npx tauri build --bundles appimage,deb,rpm
           fi
 
       - name: Add them to the release
@@ -231,14 +232,16 @@ jobs:
           b=src-tauri/target/release/bundle
           appimage=$(ls $b/appimage/*.AppImage | head -1)
           deb=$(ls $b/deb/*.deb | head -1)
-          [ -n "$appimage" ] && [ -n "$deb" ] || { echo "the AppImage or .deb wasn't built"; exit 1; }
+          rpm=$(ls $b/rpm/*.rpm | head -1)
+          [ -n "$appimage" ] && [ -n "$deb" ] && [ -n "$rpm" ] || { echo "the AppImage, .deb or .rpm wasn't built"; exit 1; }
           mkdir out
           cp "$appimage" "out/BrainTracker_${v}_amd64.AppImage"
           cp "$deb" "out/BrainTracker_${v}_amd64.deb"
+          cp "$rpm" "out/BrainTracker_${v}_x86_64.rpm"
           gh release upload "$tag" out/* --clobber
 
-          # Auto-update for the AppImage: add Linux to latest.json. (The .deb doesn't update
-          # itself; it's told about new versions and links to the download, see updates.rs.)
+          # Auto-update for the AppImage: add Linux to latest.json. (The .deb and .rpm don't
+          # update themselves; it's told about new versions and links to the download, see updates.rs.)
           if [ -f "$appimage.sig" ]; then
             gh release download "$tag" --pattern latest.json --dir manifest
             url="https://github.com/${{ github.repository }}/releases/download/$tag/BrainTracker_${v}_amd64.AppImage"
