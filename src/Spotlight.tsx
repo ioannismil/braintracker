@@ -101,9 +101,6 @@ export default function Spotlight() {
     const el = rootRef.current;
     if (!el) return;
     const win = getCurrentWindow();
-    // GTK grows a window that can't be resized but never shrinks it, so on Linux this one can
-    // be (it has no frame to drag anyway).
-    if (IS_LINUX) win.setResizable(true).catch(() => {});
     let last = 0;
     const fit = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
@@ -115,7 +112,24 @@ export default function Spotlight() {
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     fit();
-    return () => ro.disconnect();
+    // On Linux, GTK keeps a window that can't be resized at one fixed size and ignores setSize,
+    // so this one is made resizable (it has no frame to drag anyway). Done each time it's shown:
+    // the first time the window appears, Tauri sets it back to how it was configured.
+    const onFocus = () => {
+      if (!IS_LINUX) return;
+      win
+        .setResizable(true)
+        .then(() => {
+          last = 0;
+          fit();
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   // Keep the highlighted row in view.
