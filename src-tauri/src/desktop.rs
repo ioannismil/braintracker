@@ -854,6 +854,7 @@ pub fn run(gui_action: Option<cli::GuiAction>, db: Db) {
         })
         .invoke_handler(tauri::generate_handler![
             crate::list_entries,
+            crate::list_recent,
             crate::search_any,
             crate::search_fuzzy,
             crate::get_entry,

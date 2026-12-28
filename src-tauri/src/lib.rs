@@ -5,6 +5,8 @@ mod db;
 #[cfg_attr(mobile, allow(dead_code))]
 mod ocr;
 mod prefs;
+#[cfg(test)]
+mod search_perf;
 mod selection;
 // Shares from other apps: only the phone app receives them.
 #[cfg_attr(desktop, allow(dead_code))]
@@ -134,6 +136,13 @@ fn list_entries(
 ) -> CmdResult<Vec<EntrySummary>> {
     let conn = db.0.lock().map_err(err)?;
     db::list_entries(&conn, query.as_deref(), tag.as_deref()).map_err(err)
+}
+
+/// The first few entries of the whole list, for quick search before anything is typed.
+#[tauri::command]
+fn list_recent(db: State<Db>, limit: i64) -> CmdResult<Vec<EntrySummary>> {
+    let conn = db.0.lock().map_err(err)?;
+    db::list_recent(&conn, limit).map_err(err)
 }
 
 /// Entries matching any of the words, best first — what quick search shows when no entry

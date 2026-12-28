@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, parseTags, trashApi, type Entry, type EntrySummary, type TagCount } from "./api";
-import { groupLabel, longDate, relative, shortWhen } from "./format";
+import { groupLabel, longDate, relative } from "./format";
 import Settings, { type SettingsTab } from "./Settings";
 import UpdateBanner from "./UpdateBanner";
 import Trash from "./Trash";
 import History from "./History";
-import Snippet from "./Snippet";
+import NoteList, { type NoteGroup } from "./NoteList";
 import type { UpdateInfo } from "./api";
 import { droppedFiles, imageNames, insertFiles, IMG_BASE, pastedFiles } from "./images";
 import { mergeNote, type Version } from "./merge";
@@ -56,6 +56,8 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [entries, setEntries] = useState<EntrySummary[]>([]);
+  /** `entries` answer a search (best first), not the whole list (newest first). */
+  const [searched, setSearched] = useState(false);
   /** Nothing matched the search as typed: these results are for this corrected spelling. */
   const [corrected, setCorrected] = useState<string | null>(null);
   const [tags, setTags] = useState<TagCount[]>([]);
@@ -131,6 +133,7 @@ export default function App() {
     const fuzzy = !list.length && q ? await api.searchFuzzy(q, tag).catch(() => null) : null;
     if (my !== seq.current) return; // a newer search already answered
     setEntries(fuzzy?.entries ?? list);
+    setSearched(!!q);
     setCorrected(fuzzy?.corrected ?? null);
     setTags(t);
     setTrashCount(trashed);
@@ -383,6 +386,8 @@ export default function App() {
 
   const openRef = useRef(openEntry);
   openRef.current = openEntry;
+  /** For the list: always the same function, so typing in a note doesn't redraw every row. */
+  const openFromList = useCallback((id: number) => void openRef.current(id), []);
 
   useEffect(() => {
     const onBlur = () => flush();
@@ -453,9 +458,14 @@ export default function App() {
 
   const searching = query.trim().length > 0;
 
-  const groups = useMemo(() => {
-    if (searching) return [{ label: `${entries.length} result${entries.length === 1 ? "" : "s"}`, items: entries }];
-    const out: { label: string; items: EntrySummary[] }[] = [];
+  /** Changes at midnight: "Today" and the rows' times are out of date then. */
+  const day = new Date().toDateString();
+
+  // By what the entries are, not what's in the search box: for a moment after the box is
+  // cleared they're still search results, whose order would repeat groups.
+  const groups = useMemo((): NoteGroup[] => {
+    if (searched) return [{ label: `${entries.length} result${entries.length === 1 ? "" : "s"}`, items: entries }];
+    const out: NoteGroup[] = [];
     for (const e of entries) {
       const label = e.pinned ? "Pinned" : groupLabel(e.updatedAt);
       const last = out[out.length - 1];
@@ -463,7 +473,7 @@ export default function App() {
       else out.push({ label, items: [e] });
     }
     return out;
-  }, [entries, searching]);
+  }, [entries, searched, day]);
 
   const html = useMemo(() => (draft && preview ? renderMarkdown(draft.body) : ""), [draft?.body, preview]);
 
@@ -616,38 +626,7 @@ export default function App() {
               </button>
             </p>
           )}
-          {groups.map((g) => (
-            <section key={g.label}>
-              <h3 className="group">{g.label}</h3>
-              {g.items.map((e) => (
-                <button
-                  key={e.id}
-                  className={`row ${draft?.id === e.id ? "active" : ""}`}
-                  onClick={() => openEntry(e.id)}
-                >
-                  <div className="row-top">
-                    <span className="row-title">
-                      {e.pinned && <span className="pin-dot">●</span>}
-                      {e.title.trim() || <em>Untitled</em>}
-                    </span>
-                    <span className="row-when">{shortWhen(e.updatedAt)}</span>
-                  </div>
-                  {e.snippet && (
-                    <div className="row-snippet">
-                      <Snippet text={e.snippet} />
-                    </div>
-                  )}
-                  {e.tags.length > 0 && (
-                    <div className="row-tags">
-                      {e.tags.slice(0, 4).map((t) => (
-                        <span key={t}>#{t}</span>
-                      ))}
-                    </div>
-                  )}
-                </button>
-              ))}
-            </section>
-          ))}
+          <NoteList groups={groups} activeId={draft?.id ?? null} day={day} onOpen={openFromList} />
 
           {entries.length === 0 && (
             <div className="list-empty">

@@ -512,6 +512,31 @@ pub fn list_entries(
     search(conn, query, tag, false)
 }
 
+/// The first `limit` entries of the whole list (pinned, then newest), without reading the rest:
+/// quick search shows a few each time it opens.
+pub fn list_recent(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<EntrySummary>> {
+    // Picks the ids first, so only the notes shown have their text read.
+    let mut stmt = conn.prepare(
+        "SELECT id, title, body, tags, pinned, created_at, updated_at FROM entries
+         WHERE id IN (SELECT id FROM entries WHERE deleted_at IS NULL
+                      ORDER BY pinned DESC, updated_at DESC LIMIT ?1)
+         ORDER BY pinned DESC, updated_at DESC",
+    )?;
+    let rows = stmt.query_map(params![limit], |r| {
+        let e = row_to_entry(r)?;
+        Ok(EntrySummary {
+            id: e.id,
+            title: e.title,
+            snippet: preview(&e.body),
+            tags: e.tags,
+            pinned: e.pinned,
+            created_at: e.created_at,
+            updated_at: e.updated_at,
+        })
+    })?;
+    rows.collect()
+}
+
 /// Entries matching any of the words (filters still apply), best matches first — for when
 /// no entry has all of them, e.g. a whole error message searched for.
 pub fn search_any(conn: &Connection, query: &str) -> rusqlite::Result<Vec<EntrySummary>> {
@@ -1453,6 +1478,23 @@ mod tests {
         assert_eq!(t("kubrnetes", "kubernetes"), Some(1));
         assert_eq!(t("postgress", "postgres"), Some(1));
         assert_eq!(t("docker", "dkcore"), None);
+    }
+
+    #[test]
+    fn recent_is_the_start_of_the_whole_list() {
+        let c = mem();
+        for i in 0..10 {
+            import_entry(&c, &format!("note {i}"), "some text", &["t".into()], i, i * 1000).unwrap();
+        }
+        set_pinned(&c, 3, true).unwrap();
+        trash_entry(&c, 10).unwrap();
+        let ids = |l: Vec<EntrySummary>| l.iter().map(|e| e.id).collect::<Vec<_>>();
+        let recent = list_recent(&c, 4).unwrap();
+        assert_eq!(recent[0].snippet, "some text");
+        let recent = ids(recent);
+        assert_eq!(recent, [3, 9, 8, 7]);
+        assert_eq!(recent, ids(list_entries(&c, None, None).unwrap())[..4]);
+        assert_eq!(list_recent(&c, 50).unwrap().len(), 9);
     }
 
     #[test]
