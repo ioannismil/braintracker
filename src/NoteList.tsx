@@ -13,17 +13,20 @@ type RowProps = {
   onOpen: (id: number) => void;
 };
 
-/** Every refresh brings new objects for all notes, so rows are compared by what they show. */
+/** Do two copies of a note look the same in a list? Every refresh and search brings new objects. */
+export const sameNote = (a: EntrySummary, b: EntrySummary) =>
+  a.id === b.id &&
+  a.title === b.title &&
+  a.snippet === b.snippet &&
+  a.pinned === b.pinned &&
+  a.updatedAt === b.updatedAt &&
+  a.tags.join() === b.tags.join();
+
 const sameRow = (a: RowProps, b: RowProps) =>
   a.active === b.active &&
   a.day === b.day &&
   a.onOpen === b.onOpen &&
-  a.e.id === b.e.id &&
-  a.e.title === b.e.title &&
-  a.e.snippet === b.e.snippet &&
-  a.e.pinned === b.e.pinned &&
-  a.e.updatedAt === b.e.updatedAt &&
-  a.e.tags.join() === b.e.tags.join();
+  sameNote(a.e, b.e);
 
 const Row = memo(function Row({ e, active, onOpen }: RowProps) {
   return (

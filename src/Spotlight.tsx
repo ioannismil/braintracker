@@ -1,15 +1,65 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { api, type Entry, type EntrySummary } from "./api";
 import { IS_LINUX } from "./images";
 import { longDate, shortWhen } from "./format";
 import { handleMarkdownClick, renderMarkdown } from "./markdown";
+import { sameNote } from "./NoteList";
 import Snippet from "./Snippet";
 
 const WIDTH = 680;
 /** How many recent entries to show before you've typed anything. */
 const RECENT = 6;
+
+type RowProps = {
+  r: EntrySummary;
+  i: number;
+  selected: boolean;
+  /** Today's date: the time shown depends on it. */
+  day: string;
+  onSelect: (i: number) => void;
+  onOpen: (i: number, id: number) => void;
+};
+
+/** One result. Memoized: there can be 300, and typing or moving the highlight changes few of them. */
+const Row = memo(
+  function Row({ r, i, selected, onSelect, onOpen }: RowProps) {
+    return (
+      <button
+        className={`spot-row ${selected ? "sel" : ""}`}
+        onMouseMove={() => !selected && onSelect(i)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onOpen(i, r.id)}
+      >
+        <div className="spot-row-top">
+          <span className="spot-row-title">
+            {r.pinned && <span className="pin-dot">●</span>}
+            {r.title || <em>Untitled</em>}
+          </span>
+          {r.tags.slice(0, 3).map((t) => (
+            <span key={t} className="spot-tag">
+              #{t}
+            </span>
+          ))}
+          <span className="spot-when">{shortWhen(r.updatedAt)}</span>
+        </div>
+        {r.snippet && (
+          <div className="spot-snippet">
+            <Snippet text={r.snippet} />
+          </div>
+        )}
+      </button>
+    );
+  },
+  (a, b) =>
+    a.i === b.i &&
+    a.selected === b.selected &&
+    a.day === b.day &&
+    a.onSelect === b.onSelect &&
+    a.onOpen === b.onOpen &&
+    sameNote(a.r, b.r),
+);
 
 /**
  * Quick search (system-wide shortcut, configurable in Settings): a Spotlight-style bar.
@@ -36,9 +86,9 @@ export default function Spotlight() {
     const n = ++seq.current;
     try {
       const text = q.trim();
-      const all = await api.listEntries(text || null, null);
+      const all = await (text ? api.listEntries(text, null) : api.listRecent(RECENT));
       if (n !== seq.current) return; // a newer search already started
-      let shown = text ? all : all.slice(0, RECENT);
+      let shown = all;
       // Searching for a whole error message (e.g. the selected text): if no note has every
       // word, show the ones that match the most of them instead of nothing.
       let loose: string | null = null;
@@ -137,7 +187,7 @@ export default function Spotlight() {
     listRef.current?.querySelector(".spot-row.sel")?.scrollIntoView({ block: "nearest" });
   }, [sel, results]);
 
-  const expand = async (id: number) => {
+  const expand = useCallback(async (id: number) => {
     try {
       const e = await api.getEntry(id);
       if (e) {
@@ -147,7 +197,14 @@ export default function Spotlight() {
     } catch (e) {
       setError(String(e));
     }
-  };
+  }, []);
+  const openRow = useCallback(
+    (i: number, id: number) => {
+      setSel(i);
+      expand(id);
+    },
+    [expand],
+  );
 
   const move = (delta: number) => {
     if (!results.length) return;
@@ -188,6 +245,7 @@ export default function Spotlight() {
 
   const html = useMemo(() => (open ? renderMarkdown(open.body) : ""), [open]);
   const searching = !!query.trim();
+  const day = new Date().toDateString();
 
   return (
     <div className="spot" ref={rootRef} onKeyDown={onKeyDown}>
@@ -255,34 +313,7 @@ export default function Spotlight() {
               {!searching && results.length > 0 && <div className="spot-group">Recent</div>}
               {searching && closest && <div className="spot-group">{closest}</div>}
               {results.map((r, i) => (
-                <button
-                  key={r.id}
-                  className={`spot-row ${i === sel ? "sel" : ""}`}
-                  onMouseMove={() => i !== sel && setSel(i)}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setSel(i);
-                    expand(r.id);
-                  }}
-                >
-                  <div className="spot-row-top">
-                    <span className="spot-row-title">
-                      {r.pinned && <span className="pin-dot">●</span>}
-                      {r.title || <em>Untitled</em>}
-                    </span>
-                    {r.tags.slice(0, 3).map((t) => (
-                      <span key={t} className="spot-tag">
-                        #{t}
-                      </span>
-                    ))}
-                    <span className="spot-when">{shortWhen(r.updatedAt)}</span>
-                  </div>
-                  {r.snippet && (
-                    <div className="spot-snippet">
-                      <Snippet text={r.snippet} />
-                    </div>
-                  )}
-                </button>
+                <Row key={r.id} r={r} i={i} selected={i === sel} day={day} onSelect={setSel} onOpen={openRow} />
               ))}
               {searching && !results.length && !error && (
                 <div className="spot-empty">No notes match “{query.trim()}”.</div>

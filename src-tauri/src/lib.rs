@@ -138,6 +138,13 @@ fn list_entries(
     db::list_entries(&conn, query.as_deref(), tag.as_deref()).map_err(err)
 }
 
+/// The first few entries of the whole list, for quick search before anything is typed.
+#[tauri::command]
+fn list_recent(db: State<Db>, limit: i64) -> CmdResult<Vec<EntrySummary>> {
+    let conn = db.0.lock().map_err(err)?;
+    db::list_recent(&conn, limit).map_err(err)
+}
+
 /// Entries matching any of the words, best first — what quick search shows when no entry
 /// has all of them (e.g. when searching for a whole error message).
 #[tauri::command]

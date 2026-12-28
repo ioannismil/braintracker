@@ -15,6 +15,16 @@ export async function run() {
   const ctrl = (k) => d.actions().keyDown(Key.CONTROL).sendKeys(k).keyUp(Key.CONTROL).perform();
   const keys = (...k) => d.actions().sendKeys(...k).perform();
   const rows = async () => Promise.all((await $$(d, ".list .row .row-title")).map(async (r) => (await r.getText()).replace(/^●/, "")));
+  /** Clicks the note in the list. Tries again if the list is refreshed while its rows are read. */
+  const clickRow = (title) =>
+    waitFor(async () => {
+      for (const r of await $$(d, ".list .row"))
+        if ((await r.getText()).includes(title)) {
+          await r.click();
+          return true;
+        }
+      return false;
+    }, 3000, `"${title}" in the list`);
   const status = () => text(d, ".toolbar .status");
   const saved = () => waitFor(async () => (await status()) === "Saved", 4000, "Saved");
   const click = async (css) => (await $(d, css)).click();
@@ -357,7 +367,7 @@ export async function run() {
       await (await $$(d, ".list .row")).find; // noop
       await d.executeScript("window.dispatchEvent(new Event('focus'))");
       await waitFor(async () => (await rows()).includes("Fix printer queue"), 2000, "row");
-      for (const r of await $$(d, ".list .row")) if ((await r.getText()).includes("Fix printer queue")) await r.click();
+      await clickRow("Fix printer queue");
       await waitFor(async () => (await text(d, "article.markdown")).includes("Restart-Service"), 3000, "new text");
       await (await buttonByText(d, "History", ".toolbar")).click();
       await waitFor(() => exists(d, ".history-item"), 3000, "a version");
@@ -376,7 +386,7 @@ export async function run() {
     });
 
     await test("bt edit --append on the open note updates the window", async () => {
-      for (const r of await $$(d, ".list .row")) if ((await r.getText()).includes("Added from bt")) await r.click();
+      await clickRow("Added from bt");
       await waitFor(async () => (await text(d, "article.markdown")).includes("hello from the terminal"), 2000, "open");
       const id = (await entryByTitle("Added from bt")).id;
       bt("edit", String(id), "--append", "appended line");
@@ -434,7 +444,7 @@ export async function run() {
     console.log("\nPop-out window");
     let popId;
     await test("⧉ Pop out opens the note in its own window", async () => {
-      for (const r of await $$(d, ".list .row")) if ((await r.getText()).includes("Reset the docker")) await r.click();
+      await clickRow("Reset the docker");
       popId = (await entryByTitle("Reset the docker network")).id;
       await (await buttonByText(d, "Pop out", ".toolbar")).click();
       if (!(await toWindow(d, `note.html?id=${popId}`))) throw new Error("no pop-out window");
@@ -925,7 +935,7 @@ export async function run() {
       const e = await invoke(d, "create_entry", { title: "Remote image", tags: [], body: "![logo](https://example.com/logo.png)\n\n![screenshot](img:local-shot.png)" });
       await d.executeScript("window.dispatchEvent(new Event('focus'))");
       await waitFor(async () => (await rows()).includes("Remote image"), 3000, "row");
-      for (const r of await $$(d, ".list .row")) if ((await r.getText()).includes("Remote image")) await r.click();
+      await clickRow("Remote image");
       await waitFor(() => exists(d, "article.markdown .blocked-img"), 3000, "offline placeholder");
       if (await d.executeScript("return !!document.querySelector('article.markdown img[src*=\"example.com\"]')")) throw new Error("loaded while offline");
       if (!(await d.executeScript("return !!document.querySelector('article.markdown img[src^=\"http://btimg.localhost/\"]')")))

@@ -173,6 +173,8 @@ export const backupApi = {
 export const api = {
   listEntries: (query: string | null, tag: string | null) =>
     invoke<EntrySummary[]>("list_entries", { query, tag }),
+  /** The first `limit` entries of the whole list (desktop only). */
+  listRecent: (limit: number) => invoke<EntrySummary[]>("list_recent", { limit }),
   /** Entries matching any of the words, best first (for when none has all of them). */
   searchAny: (query: string) => invoke<EntrySummary[]>("search_any", { query }),
   /**

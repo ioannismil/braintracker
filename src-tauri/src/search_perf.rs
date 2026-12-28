@@ -166,6 +166,7 @@ fn search_perf() {
                 std::fs::write(out.join(format!("{n}-{i}.json")), run()).unwrap();
             }
         }
+        time("opening quick search (6 recent notes)", || format!("{} notes", db::list_recent(&conn, 6).unwrap().len()));
         let fuzzy = |q: &str| match db::search_fuzzy(&conn, q, None).unwrap() {
             Some(r) => format!("{} notes for \"{}\"", r.entries.len(), r.corrected),
             None => "nothing".into(),
