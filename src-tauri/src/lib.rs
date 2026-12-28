@@ -5,6 +5,8 @@ mod db;
 #[cfg_attr(mobile, allow(dead_code))]
 mod ocr;
 mod prefs;
+#[cfg(test)]
+mod search_perf;
 mod selection;
 // Shares from other apps: only the phone app receives them.
 #[cfg_attr(desktop, allow(dead_code))]

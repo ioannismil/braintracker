@@ -124,6 +124,8 @@ kbd {
   display: block; width: 100%; text-align: left; border: 0; background: transparent;
   border-radius: 10px; padding: 9px 10px; margin-bottom: 2px; border-left: 3px solid transparent;
 }
+/* Rows scrolled out of view aren't laid out or painted (thousands of notes); the size is a guess until seen. */
+.list .row { content-visibility: auto; contain-intrinsic-size: auto 80px; }
 .row:hover { background: var(--hover); }
 .row.active { background: var(--active); border-left-color: var(--accent); box-shadow: var(--shadow); }
 .row-top { display: flex; gap: 8px; align-items: baseline; }

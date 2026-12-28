@@ -234,6 +234,29 @@ export async function run() {
       await waitFor(async () => !(await exists(d, ".list-note")), 2000, "note gone");
     });
 
+    await test("clearing a search leaves no old results in the list", async () => {
+      const before = (await invoke(d, "list_entries", { query: null, tag: null })).length;
+      const ids = [];
+      // Best match first: today's, pinned, today's. By date that would repeat the "Today" group.
+      for (const [title, body] of [["Zebra", ""], ["Zebra pinned with a longer title", ""], ["Striped animals seen at the zoo", "one zebra"]])
+        ids.push((await invoke(d, "create_entry", { title, body, tags: null })).id);
+      await invoke(d, "set_pinned", { id: ids[1], pinned: true });
+      const s = await $(d, ".search input");
+      await s.click();
+      await s.sendKeys("zebra");
+      await waitFor(async () => (await rows()).join("|") === "Zebra|Zebra pinned with a longer title|Striped animals seen at the zoo", 3000, "results, best first");
+      await clearInput(s);
+      await waitFor(async () => (await rows()).length >= before + 3, 3000, "whole list");
+      await sleep(400);
+      const after = await rows();
+      for (const id of ids) await invoke(d, "discard_entry", { id });
+      if (after.length !== before + 3) throw new Error(`${after.length} rows for ${before + 3} notes: ${after.join(" | ")}`);
+      await s.sendKeys("x"); // reload the list without them
+      await clearInput(s);
+      await s.sendKeys(Key.ESCAPE);
+      await waitFor(async () => (await rows()).length === before, 3000, "list as before");
+    });
+
     await test("📎 Attach adds a file to the note; it shows as a file and is found by has:file", async () => {
       const f = path.join(cfg.work, "Deploy notes (v2).txt");
       fs.writeFileSync(f, "steps that are easier in a file");
