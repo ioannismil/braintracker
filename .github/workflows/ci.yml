@@ -70,7 +70,7 @@ jobs:
       - name: Build the AppImage, .deb and .rpm
         run: npx tauri build --bundles appimage,deb,rpm
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-build
           path: |
